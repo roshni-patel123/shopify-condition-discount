@@ -1,0 +1,55 @@
+# Dependencies
+node_modules/
+
+# Environment & secrets (never commit real credentials)
+.env
+.env.*
+!.env.example
+!.env*.example
+
+# Local databases & session data
+/prisma/dev.sqlite
+/prisma/dev.sqlite-journal
+*.sqlite
+*.sqlite-journal
+database.sqlite
+
+# Build / cache
+/.cache
+/build
+/app/build
+/public/build/
+/public/_dev
+/app/public/build
+/dist
+.react-router/
+*.tsbuildinfo
+
+# Shopify CLI local state (store URLs, tunnels, logs, bundles)
+.shopify/*
+!.shopify/.gitignore
+.shopify.lock
+
+# Extension build outputs
+/extensions/*/dist
+/extensions/*/generated
+
+# Local debug scripts that may print tokens
+query.js
+
+# Logs & OS
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+
+# Editor / AI local config
+.cursor/
+.idea/
+.vscode/*
+!.vscode/extensions.json
+.gemini/
+
+# Misc
+coverage/
+.eslintcache

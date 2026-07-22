@@ -1,0 +1,42 @@
+query DeliveryInput($includeCollectionIds: [ID!], $excludeCollectionIds: [ID!]) {
+  cart {
+    cost {
+      subtotalAmount {
+        amount
+      }
+    }
+    buyerIdentity {
+      customer {
+        id
+      }
+    }
+    deliveryGroups {
+      id
+      deliveryAddress {
+        countryCode
+      }
+    }
+    lines {
+      id
+      quantity
+      merchandise {
+        __typename
+        ... on ProductVariant {
+          id
+          product {
+            id
+            vendor
+            inIncludeCollections: inAnyCollection(ids: $includeCollectionIds)
+            inExcludeCollections: inAnyCollection(ids: $excludeCollectionIds)
+          }
+        }
+      }
+    }
+  }
+  discount {
+    discountClasses
+    metafield(namespace: "migration", key: "rules") {
+      value
+    }
+  }
+}

@@ -1,0 +1,44 @@
+query CartInput($includeCollectionIds: [ID!], $excludeCollectionIds: [ID!]) {
+  cart {
+    cost {
+      subtotalAmount {
+        amount
+      }
+    }
+    buyerIdentity {
+      customer {
+        id
+      }
+    }
+    lines {
+      id
+      quantity
+      cost {
+        amountPerQuantity {
+          amount
+        }
+        subtotalAmount {
+          amount
+        }
+      }
+      merchandise {
+        __typename
+        ... on ProductVariant {
+          id
+          product {
+            id
+            vendor
+            inIncludeCollections: inAnyCollection(ids: $includeCollectionIds)
+            inExcludeCollections: inAnyCollection(ids: $excludeCollectionIds)
+          }
+        }
+      }
+    }
+  }
+  discount {
+    discountClasses
+    metafield(namespace: "migration", key: "rules") {
+      value
+    }
+  }
+}
