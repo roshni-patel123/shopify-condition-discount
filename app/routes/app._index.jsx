@@ -261,68 +261,53 @@ export const loader = async ({ request }) => {
 
   let shopifyFunctions = [];
   let appDiscounts = [];
-  let customers = [];
   let graphqlError = null;
 
   try {
-    // Load discounts + customers in parallel — do not block on collection repair.
-    const [discountResponse, customersResponse] = await Promise.all([
-      admin.graphql(
-        `#graphql
-        query GetDiscountData {
-          shopifyFunctions(first: 25) {
-            nodes {
-              id
-              title
-              apiType
-            }
+    // Keep this loader lean so the app shell renders quickly.
+    // Customers are loaded on demand via /app/customers.
+    const response = await admin.graphql(
+      `#graphql
+      query GetDiscountData {
+        shopifyFunctions(first: 25) {
+          nodes {
+            id
+            title
+            apiType
           }
-          discountNodes(first: 50, reverse: true, query: "type:app") {
-            nodes {
-              id
-              discount {
-                __typename
-                ... on DiscountCodeApp {
-                  title
-                  status
-                  codes(first: 1) {
-                    nodes {
-                      code
-                    }
-                  }
-                  appDiscountType {
-                    functionId
+        }
+        discountNodes(first: 25, reverse: true, query: "type:app") {
+          nodes {
+            id
+            discount {
+              __typename
+              ... on DiscountCodeApp {
+                title
+                status
+                codes(first: 1) {
+                  nodes {
+                    code
                   }
                 }
-                ... on DiscountAutomaticApp {
-                  title
-                  status
-                  appDiscountType {
-                    functionId
-                  }
+                appDiscountType {
+                  functionId
+                }
+              }
+              ... on DiscountAutomaticApp {
+                title
+                status
+                appDiscountType {
+                  functionId
                 }
               }
             }
           }
         }
-        `,
-      ),
-      admin.graphql(
-        `#graphql
-        query GetCustomers {
-          customers(first: 50) {
-            nodes {
-              id
-              displayName
-              email
-            }
-          }
-        }
-        `,
-      ),
-    ]);
+      }
+      `,
+    );
 
-    const responseJson = await discountResponse.json();
+    const responseJson = await response.json();
 
     if (responseJson.errors?.length) {
       console.error("GraphQL errors:", JSON.stringify(responseJson.errors, null, 2));
@@ -332,7 +317,6 @@ export const loader = async ({ request }) => {
     shopifyFunctions = responseJson.data?.shopifyFunctions?.nodes || [];
     const discountNodes = responseJson.data?.discountNodes?.nodes || [];
 
-    // Filter discounts to only those belonging to our app's functions
     const functionIds = shopifyFunctions.map((f) => f.id);
     appDiscounts = discountNodes
       .filter(
@@ -345,14 +329,6 @@ export const loader = async ({ request }) => {
         id: node.id,
         ...node.discount,
       }));
-
-    try {
-      const customersJson = await customersResponse.json();
-      customers = customersJson.data?.customers?.nodes || [];
-    } catch (customerParseError) {
-      console.error("Customers parse failed:", customerParseError);
-      customers = [];
-    }
   } catch (error) {
     const graphQLErrors =
       error?.body?.errors?.graphQLErrors ||
@@ -370,7 +346,7 @@ export const loader = async ({ request }) => {
   return {
     shopifyFunctions,
     appDiscounts,
-    customers,
+    customers: [],
     shop: session.shop,
     graphqlError,
   };
@@ -664,7 +640,7 @@ export const action = async ({ request }) => {
   return { error: "An unexpected error occurred during discount creation." };
 };
 
-function AppLoader({ message = "Loading Discount App…" }) {
+function AppLoader({ message = "Loading Condition Discount…" }) {
   return (
     <div
       style={{
@@ -718,12 +694,13 @@ export function HydrateFallback() {
 }
 
 export default function Index() {
-  const { shopifyFunctions, appDiscounts, customers, shop, graphqlError } =
+  const { shopifyFunctions, appDiscounts, shop, graphqlError } =
     useLoaderData();
   const navigation = useNavigation();
   const isPageLoading = navigation.state === "loading";
   const fetcher = useFetcher();
   const syncFetcher = useFetcher();
+  const customersFetcher = useFetcher();
   const shopify = useAppBridge();
 
   const [classType, setClassType] = useState("code");
@@ -746,6 +723,9 @@ export default function Index() {
   const [customerEligibility, setCustomerEligibility] = useState("all");
   const [includeCustomers, setIncludeCustomers] = useState([]);
   const [customerSearch, setCustomerSearch] = useState("");
+  const [customerBrowseOpen, setCustomerBrowseOpen] = useState(false);
+  const [customerDraft, setCustomerDraft] = useState([]);
+  const [customerModalSearch, setCustomerModalSearch] = useState("");
   const [countryEligibility, setCountryEligibility] = useState("all");
   const [includeCountries, setIncludeCountries] = useState([]);
   const [countrySearch, setCountrySearch] = useState("");
@@ -766,14 +746,58 @@ export default function Index() {
     (d) => (d.status || "").toLowerCase() === "active",
   ).length;
 
-  const filteredCustomers = (customers || []).filter((customer) => {
-    const q = customerSearch.trim().toLowerCase();
-    if (!q) return true;
-    return (
-      (customer.displayName || "").toLowerCase().includes(q) ||
-      (customer.email || "").toLowerCase().includes(q)
+  const allCustomers = customersFetcher.data?.customers || [];
+
+  const filterCustomerList = (list, query) => {
+    const q = query.trim().toLowerCase();
+    if (!q) return list;
+    return list.filter(
+      (customer) =>
+        (customer.displayName || "").toLowerCase().includes(q) ||
+        (customer.email || "").toLowerCase().includes(q),
     );
-  });
+  };
+
+  const filteredModalCustomers = filterCustomerList(
+    allCustomers,
+    customerModalSearch,
+  );
+
+  const selectedCustomerMeta = includeCustomers
+    .map((id) => {
+      const found = allCustomers.find((c) => c.id === id);
+      return (
+        found || {
+          id,
+          displayName: id.split("/").pop() || "Customer",
+          email: "",
+        }
+      );
+    })
+    .filter((customer) => {
+      const q = customerSearch.trim().toLowerCase();
+      if (!q) return true;
+      return (
+        (customer.displayName || "").toLowerCase().includes(q) ||
+        (customer.email || "").toLowerCase().includes(q)
+      );
+    });
+
+  useEffect(() => {
+    if (
+      (customerEligibility === "specific" || customerBrowseOpen) &&
+      customersFetcher.state === "idle" &&
+      !customersFetcher.data
+    ) {
+      customersFetcher.load("/app/customers");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- load once when needed
+  }, [
+    customerEligibility,
+    customerBrowseOpen,
+    customersFetcher.state,
+    customersFetcher.data,
+  ]);
 
   const filterCountryList = (list, query) => {
     const q = query.trim().toLowerCase();
@@ -790,17 +814,36 @@ export default function Index() {
     countryModalSearch,
   );
 
-  const toggleCustomer = (customerId) => {
-    setIncludeCustomers((prev) =>
+  const openCustomerBrowse = (initialSearch = "") => {
+    setCustomerDraft([...includeCustomers]);
+    setCustomerModalSearch(initialSearch);
+    setCustomerBrowseOpen(true);
+    if (customersFetcher.state === "idle" && !customersFetcher.data) {
+      customersFetcher.load("/app/customers");
+    }
+  };
+
+  const toggleCustomerDraft = (customerId) => {
+    setCustomerDraft((prev) =>
       prev.includes(customerId)
         ? prev.filter((id) => id !== customerId)
         : [...prev, customerId],
     );
   };
 
-  const openCountryBrowse = () => {
+  const addDraftCustomers = () => {
+    setIncludeCustomers(customerDraft);
+    setCustomerBrowseOpen(false);
+    setCustomerSearch("");
+  };
+
+  const removeCustomer = (customerId) => {
+    setIncludeCustomers((prev) => prev.filter((id) => id !== customerId));
+  };
+
+  const openCountryBrowse = (initialSearch = "") => {
     setCountryDraft([...includeCountries]);
-    setCountryModalSearch("");
+    setCountryModalSearch(initialSearch);
     setCountryBrowseOpen(true);
   };
 
@@ -877,7 +920,7 @@ export default function Index() {
   const isSyncing = syncFetcher.state !== "idle";
 
   if (isPageLoading) {
-    return <AppLoader message="Loading Discount App…" />;
+    return <AppLoader message="Loading Condition Discount…" />;
   }
 
   return (
@@ -1438,6 +1481,25 @@ export default function Index() {
           font-weight: 600;
         }
 
+        .dd-country-chip .dd-chip-text {
+          display: flex;
+          flex-direction: column;
+          gap: 1px;
+          line-height: 1.2;
+          text-align: left;
+        }
+
+        .dd-country-chip .dd-chip-text strong {
+          font-size: 0.8rem;
+          font-weight: 700;
+        }
+
+        .dd-country-chip .dd-chip-text small {
+          font-size: 0.72rem;
+          font-weight: 500;
+          color: var(--muted);
+        }
+
         .dd-country-chip button {
           border: none;
           background: transparent;
@@ -1548,7 +1610,7 @@ export default function Index() {
         <div>
           <div className="dd-kicker">
             <span />
-            Discount App
+            Condition Discount
           </div>
           <h1>Multi-condition discounts, one coupon</h1>
           <p>
@@ -1765,114 +1827,6 @@ export default function Index() {
                   </select>
                 </div>
 
-                <div className="dd-field">
-                  <label htmlFor="title">Title</label>
-                  <input
-                    id="title"
-                    name="title"
-                    className="dd-input"
-                    placeholder="e.g. Summer sale 20% off"
-                    value={title}
-                    onChange={(e) => setTitle(e.target.value)}
-                    required
-                  />
-                </div>
-
-                {classType === "code" ? (
-                  <div className="dd-field">
-                    <label htmlFor="code">Discount code</label>
-                    <input
-                      id="code"
-                      name="code"
-                      className="dd-input"
-                      placeholder="e.g. SAVE20"
-                      value={code}
-                      onChange={(e) => setCode(e.target.value)}
-                      required
-                    />
-                  </div>
-                ) : null}
-
-                <p className="dd-section-title">Customer eligibility</p>
-
-                <div className="dd-field">
-                  <label>Who can use this discount?</label>
-                  <div className="dd-segment">
-                    <label>
-                      <input
-                        type="radio"
-                        name="customerEligibilityUi"
-                        value="all"
-                        checked={customerEligibility === "all"}
-                        onChange={() => {
-                          setCustomerEligibility("all");
-                          setIncludeCustomers([]);
-                        }}
-                      />
-                      <span>All customers</span>
-                    </label>
-                    <label>
-                      <input
-                        type="radio"
-                        name="customerEligibilityUi"
-                        value="specific"
-                        checked={customerEligibility === "specific"}
-                        onChange={() => setCustomerEligibility("specific")}
-                      />
-                      <span>Specific customers</span>
-                    </label>
-                  </div>
-                </div>
-
-                {customerEligibility === "specific" ? (
-                  <div className="dd-field">
-                    <label htmlFor="customerSearch">
-                      Select customers ({includeCustomers.length} selected)
-                    </label>
-                    <input
-                      id="customerSearch"
-                      className="dd-input"
-                      placeholder="Search by name or email"
-                      value={customerSearch}
-                      onChange={(e) => setCustomerSearch(e.target.value)}
-                      style={{ marginBottom: 8 }}
-                    />
-                    <div className="dd-customer-box">
-                      {(customers || []).length === 0 ? (
-                        <div className="dd-customer-empty">
-                          No customers loaded. Reinstall/update the app to grant
-                          the <strong>read_customers</strong> scope, then refresh.
-                        </div>
-                      ) : filteredCustomers.length === 0 ? (
-                        <div className="dd-customer-empty">
-                          No customers match your search.
-                        </div>
-                      ) : (
-                        <div className="dd-customer-list">
-                          {filteredCustomers.map((customer) => (
-                            <label
-                              key={customer.id}
-                              className="dd-customer-item"
-                            >
-                              <input
-                                type="checkbox"
-                                checked={includeCustomers.includes(customer.id)}
-                                onChange={() => toggleCustomer(customer.id)}
-                              />
-                              <span>
-                                <strong>
-                                  {customer.displayName || "Customer"}
-                                </strong>
-                                <span>{customer.email || "No email"}</span>
-                              </span>
-                            </label>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                ) : null}
-
                 <p className="dd-section-title">Offer type</p>
 
                 <div className="dd-field">
@@ -1984,6 +1938,34 @@ export default function Index() {
                   </div>
                 </div>
 
+                <div className="dd-field">
+                  <label htmlFor="title">Title</label>
+                  <input
+                    id="title"
+                    name="title"
+                    className="dd-input"
+                    placeholder="e.g. Summer sale 20% off"
+                    value={title}
+                    onChange={(e) => setTitle(e.target.value)}
+                    required
+                  />
+                </div>
+
+                {classType === "code" ? (
+                  <div className="dd-field">
+                    <label htmlFor="code">Discount code</label>
+                    <input
+                      id="code"
+                      name="code"
+                      className="dd-input"
+                      placeholder="e.g. SAVE20"
+                      value={code}
+                      onChange={(e) => setCode(e.target.value)}
+                      required
+                    />
+                  </div>
+                ) : null}
+
                 {offerType === "shipping" ? (
                   <>
                     <p className="dd-section-title">Countries</p>
@@ -2022,13 +2004,30 @@ export default function Index() {
                             id="countrySearch"
                             className="dd-input"
                             placeholder="Search countries"
-                            value={countrySearch}
-                            onChange={(e) => setCountrySearch(e.target.value)}
+                            value={
+                              countryBrowseOpen
+                                ? countryModalSearch
+                                : countrySearch
+                            }
+                            onChange={(e) => {
+                              const q = e.target.value;
+                              setCountrySearch(q);
+                              if (!countryBrowseOpen) {
+                                openCountryBrowse(q);
+                              } else {
+                                setCountryModalSearch(q);
+                              }
+                            }}
+                            onFocus={() => {
+                              if (!countryBrowseOpen) {
+                                openCountryBrowse(countrySearch);
+                              }
+                            }}
                           />
                           <button
                             type="button"
                             className="dd-browse-btn"
-                            onClick={openCountryBrowse}
+                            onClick={() => openCountryBrowse(countrySearch)}
                           >
                             Browse
                           </button>
@@ -2041,7 +2040,10 @@ export default function Index() {
                                 key={country.code}
                                 className="dd-country-chip"
                               >
-                                {country.name}
+                                <span className="dd-chip-text">
+                                  <strong>{country.name}</strong>
+                                  <small>{country.code}</small>
+                                </span>
                                 <button
                                   type="button"
                                   aria-label={`Remove ${country.name}`}
@@ -2053,13 +2055,114 @@ export default function Index() {
                             ))}
                           </div>
                         ) : (
-                          <div className="dd-customer-empty" style={{ marginTop: 8 }}>
+                          <div
+                            className="dd-customer-empty"
+                            style={{ marginTop: 8 }}
+                          >
                             No countries selected yet. Use Browse to add some.
                           </div>
                         )}
                       </div>
                     ) : null}
                   </>
+                ) : null}
+
+                <p className="dd-section-title">Customer eligibility</p>
+
+                <div className="dd-field">
+                  <label>Who can use this discount?</label>
+                  <div className="dd-segment">
+                    <label>
+                      <input
+                        type="radio"
+                        name="customerEligibilityUi"
+                        value="all"
+                        checked={customerEligibility === "all"}
+                        onChange={() => {
+                          setCustomerEligibility("all");
+                          setIncludeCustomers([]);
+                        }}
+                      />
+                      <span>All customers</span>
+                    </label>
+                    <label>
+                      <input
+                        type="radio"
+                        name="customerEligibilityUi"
+                        value="specific"
+                        checked={customerEligibility === "specific"}
+                        onChange={() => setCustomerEligibility("specific")}
+                      />
+                      <span>Specific customers</span>
+                    </label>
+                  </div>
+                </div>
+
+                {customerEligibility === "specific" ? (
+                  <div className="dd-field">
+                    <div className="dd-search-browse">
+                      <input
+                        id="customerSearch"
+                        className="dd-input"
+                        placeholder="Search customers"
+                        value={
+                          customerBrowseOpen
+                            ? customerModalSearch
+                            : customerSearch
+                        }
+                        onChange={(e) => {
+                          const q = e.target.value;
+                          setCustomerSearch(q);
+                          if (!customerBrowseOpen) {
+                            openCustomerBrowse(q);
+                          } else {
+                            setCustomerModalSearch(q);
+                          }
+                        }}
+                        onFocus={() => {
+                          if (!customerBrowseOpen) {
+                            openCustomerBrowse(customerSearch);
+                          }
+                        }}
+                      />
+                      <button
+                        type="button"
+                        className="dd-browse-btn"
+                        onClick={() => openCustomerBrowse(customerSearch)}
+                      >
+                        Browse
+                      </button>
+                    </div>
+
+                    {includeCustomers.length > 0 ? (
+                      <div className="dd-country-chips">
+                        {selectedCustomerMeta.map((customer) => (
+                          <span key={customer.id} className="dd-country-chip">
+                            <span className="dd-chip-text">
+                              <strong>
+                                {customer.displayName || "Customer"}
+                              </strong>
+                              <small>{customer.email || "No email"}</small>
+                            </span>
+                            <button
+                              type="button"
+                              aria-label={`Remove ${customer.displayName || "customer"}`}
+                              onClick={() => removeCustomer(customer.id)}
+                            >
+                              ×
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                    ) : (
+                      <div
+                        className="dd-customer-empty"
+                        style={{ marginTop: 8 }}
+                      >
+                        No customers selected yet. Use Browse to add some.
+                      </div>
+                    )}
+                  </div>
                 ) : null}
 
                 <p className="dd-section-title">Products & collections</p>
@@ -2325,6 +2428,91 @@ export default function Index() {
           </div>
         </aside>
       </div>
+
+      {customerBrowseOpen ? (
+        <div
+          className="dd-modal-backdrop"
+          onClick={() => setCustomerBrowseOpen(false)}
+        >
+          <div
+            className="dd-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="customer-modal-title"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="dd-modal-header">
+              <h3 id="customer-modal-title">Add customers</h3>
+              <button
+                type="button"
+                className="dd-modal-close"
+                aria-label="Close"
+                onClick={() => setCustomerBrowseOpen(false)}
+              >
+                ×
+              </button>
+            </div>
+            <div className="dd-modal-body">
+              <input
+                className="dd-input"
+                placeholder="Search customers"
+                value={customerModalSearch}
+                onChange={(e) => setCustomerModalSearch(e.target.value)}
+                style={{ marginBottom: 10 }}
+                autoFocus
+              />
+              <div className="dd-customer-box">
+                {customersFetcher.state !== "idle" && !customersFetcher.data ? (
+                  <div className="dd-customer-empty">Loading customers…</div>
+                ) : allCustomers.length === 0 ? (
+                  <div className="dd-customer-empty">
+                    {customersFetcher.data?.error
+                      ? customersFetcher.data.error
+                      : "No customers found. Check the read_customers scope, then try again."}
+                  </div>
+                ) : filteredModalCustomers.length === 0 ? (
+                  <div className="dd-customer-empty">
+                    No customers match your search.
+                  </div>
+                ) : (
+                  <div className="dd-customer-list" style={{ maxHeight: 360 }}>
+                    {filteredModalCustomers.map((customer) => (
+                      <label key={customer.id} className="dd-customer-item">
+                        <input
+                          type="checkbox"
+                          checked={customerDraft.includes(customer.id)}
+                          onChange={() => toggleCustomerDraft(customer.id)}
+                        />
+                        <span>
+                          <strong>{customer.displayName || "Customer"}</strong>
+                          <span>{customer.email || "No email"}</span>
+                        </span>
+                      </label>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+            <div className="dd-modal-footer">
+              <button
+                type="button"
+                className="dd-modal-cancel"
+                onClick={() => setCustomerBrowseOpen(false)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="dd-modal-add"
+                disabled={customerDraft.length === 0}
+                onClick={addDraftCustomers}
+              >
+                Add
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       {countryBrowseOpen ? (
         <div

@@ -1,8 +1,8 @@
-# Discount App — documentation
+# Documentation
 
 | Document | Description |
 |---|---|
-| [ABOUT.md](./ABOUT.md) | What the app does, features, project layout, multi-store model |
-| [SETUP.md](./SETUP.md) | Clone, link Partner app, run on any store, deploy, production |
+| [ABOUT.md](./ABOUT.md) | What the app does |
+| [SETUP.md](./SETUP.md) | Setup for any store |
 
-Start at the root [README.md](../README.md) for a short overview.
+Start from the root [README.md](../README.md).

@@ -1,7 +1,8 @@
 # Learn more about configuring your app at https://shopify.dev/docs/apps/tools/cli/configuration
 
 client_id = "90a48877296e74025d6576485bdb6c5f"
-name = "Discount App"
+name = "Condition Discount"
+handle = "condition-discounts"
 application_url = "https://example.com"
 embedded = true
 
@@ -48,5 +49,4 @@ api_version = "2026-10"
 redirect_urls = [ "https://example.com/api/auth" ]
 
 [build]
-include_config_on_deploy = true
 automatically_update_urls_on_dev = true

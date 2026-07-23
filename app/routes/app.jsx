@@ -21,6 +21,7 @@ function AppShellLoader() {
         padding: 24,
         fontFamily:
           "Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
+        background: "#fff",
       }}
     >
       <div style={{ textAlign: "center" }}>
@@ -35,7 +36,12 @@ function AppShellLoader() {
             animation: "app-spin 0.8s linear infinite",
           }}
         />
-        <div style={{ fontWeight: 700, color: "#0f172a" }}>Loading app…</div>
+        <div style={{ fontWeight: 700, color: "#0f172a" }}>
+          Loading Condition Discount…
+        </div>
+        <div style={{ marginTop: 6, fontSize: "0.9rem", color: "#64748b" }}>
+          Just a moment…
+        </div>
         <style>{`@keyframes app-spin { to { transform: rotate(360deg); } }`}</style>
       </div>
     </div>
@@ -49,6 +55,8 @@ export function HydrateFallback() {
 export default function App() {
   const { apiKey } = useLoaderData();
   const navigation = useNavigation();
+  const busy =
+    navigation.state === "loading" || navigation.state === "submitting";
 
   return (
     <AppProvider embedded apiKey={apiKey}>
@@ -56,12 +64,11 @@ export default function App() {
         <s-link href="/app">Home</s-link>
         <s-link href="/app/additional">How it works</s-link>
       </s-app-nav>
-      {navigation.state === "loading" ? <AppShellLoader /> : <Outlet />}
+      {busy ? <AppShellLoader /> : <Outlet />}
     </AppProvider>
   );
 }
 
-// Shopify needs React Router to catch some thrown responses, so that their headers are included in the response.
 export function ErrorBoundary() {
   const error = useRouteError();
   if (

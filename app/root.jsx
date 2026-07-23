@@ -1,41 +1,67 @@
 import { Links, Meta, Outlet, Scripts, ScrollRestoration } from "react-router";
 
-function RootLoader() {
+const splashStyles = `
+  #app-splash {
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    background: #fff;
+  }
+  #app-splash .spin {
+    width: 40px;
+    height: 40px;
+    margin: 0 auto 14px;
+    border-radius: 50%;
+    border: 3px solid #d7ebe7;
+    border-top-color: #0f766e;
+    animation: app-splash-spin 0.8s linear infinite;
+  }
+  #app-splash .label {
+    font-weight: 700;
+    color: #0f172a;
+    text-align: center;
+  }
+  #app-splash .hint {
+    margin-top: 6px;
+    font-size: 0.9rem;
+    color: #64748b;
+    text-align: center;
+  }
+  @keyframes app-splash-spin {
+    to { transform: rotate(360deg); }
+  }
+`;
+
+function Splash({ message = "Loading Condition Discount…" }) {
   return (
-    <div
-      style={{
-        minHeight: "100vh",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        fontFamily:
-          "Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
-        background: "#fff",
-      }}
-    >
-      <div style={{ textAlign: "center" }}>
-        <div
-          style={{
-            width: 40,
-            height: 40,
-            margin: "0 auto 14px",
-            borderRadius: "50%",
-            border: "3px solid #d7ebe7",
-            borderTopColor: "#0f766e",
-            animation: "root-spin 0.8s linear infinite",
-          }}
-        />
-        <div style={{ fontWeight: 700, color: "#0f172a" }}>
-          Loading Discount App…
-        </div>
-        <style>{`@keyframes root-spin { to { transform: rotate(360deg); } }`}</style>
+    <div id="app-splash">
+      <div>
+        <div className="spin" />
+        <div className="label">{message}</div>
+        <div className="hint">Just a moment…</div>
       </div>
     </div>
   );
 }
 
 export function HydrateFallback() {
-  return <RootLoader />;
+  return (
+    <html lang="en">
+      <head>
+        <meta charSet="utf-8" />
+        <meta name="viewport" content="width=device-width,initial-scale=1" />
+        <style dangerouslySetInnerHTML={{ __html: splashStyles }} />
+        <Meta />
+        <Links />
+      </head>
+      <body>
+        <Splash />
+        <Scripts />
+      </body>
+    </html>
+  );
 }
 
 export default function App() {
@@ -49,6 +75,7 @@ export default function App() {
           rel="stylesheet"
           href="https://cdn.shopify.com/static/fonts/inter/v4/styles.css"
         />
+        <style dangerouslySetInnerHTML={{ __html: splashStyles }} />
         <Meta />
         <Links />
       </head>

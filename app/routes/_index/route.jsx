@@ -21,7 +21,7 @@ export default function App() {
         <header className={styles.hero}>
           <p className={styles.brand}>
             <span className={styles.brandDot} />
-            Discount App
+            Condition Discount
           </p>
           <h1 className={styles.heading}>
             One coupon.
