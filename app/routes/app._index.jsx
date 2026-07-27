@@ -740,11 +740,27 @@ export default function Index() {
   const [usageLimitPerUser, setUsageLimitPerUser] = useState("0");
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
+  const [discountPage, setDiscountPage] = useState(1);
 
+  const DISCOUNTS_PER_PAGE = 6;
   const isLoading = ["loading", "submitting"].includes(fetcher.state);
   const activeCount = appDiscounts.filter(
     (d) => (d.status || "").toLowerCase() === "active",
   ).length;
+  const discountTotalPages = Math.max(
+    1,
+    Math.ceil(appDiscounts.length / DISCOUNTS_PER_PAGE),
+  );
+  const paginatedDiscounts = appDiscounts.slice(
+    (discountPage - 1) * DISCOUNTS_PER_PAGE,
+    discountPage * DISCOUNTS_PER_PAGE,
+  );
+
+  useEffect(() => {
+    if (discountPage > discountTotalPages) {
+      setDiscountPage(discountTotalPages);
+    }
+  }, [discountPage, discountTotalPages]);
 
   const allCustomers = customersFetcher.data?.customers || [];
 
@@ -1114,6 +1130,58 @@ export default function Index() {
         .dd-panel-body { padding: 18px 22px 22px; }
 
         .dd-list { display: flex; flex-direction: column; gap: 10px; }
+
+        .dd-pagination {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 12px;
+          margin-top: 14px;
+          padding-top: 12px;
+          border-top: 1px solid var(--line);
+        }
+
+        .dd-pagination-info {
+          font-size: 0.8rem;
+          font-weight: 600;
+          color: var(--muted);
+        }
+
+        .dd-pagination-actions {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+        }
+
+        .dd-page-btn {
+          border: 1px solid #b7d4cf;
+          background: #fff;
+          color: var(--accent);
+          font: inherit;
+          font-weight: 700;
+          font-size: 0.8rem;
+          padding: 7px 12px;
+          border-radius: 8px;
+          cursor: pointer;
+        }
+
+        .dd-page-btn:hover:not(:disabled) {
+          background: var(--accent);
+          color: #fff;
+        }
+
+        .dd-page-btn:disabled {
+          opacity: 0.4;
+          cursor: not-allowed;
+        }
+
+        .dd-page-num {
+          font-size: 0.8rem;
+          font-weight: 700;
+          color: var(--ink);
+          min-width: 72px;
+          text-align: center;
+        }
 
         .dd-item {
           display: flex;
@@ -1673,43 +1741,85 @@ export default function Index() {
                 </p>
               </div>
             ) : (
-              <div className="dd-list">
-                {appDiscounts.map((discount) => {
-                  const numericId = discount.id.split("/").pop();
-                  const editUrl = `https://admin.shopify.com/store/${shopDomainWithoutHost}/discounts/${numericId}`;
-                  const isCode = discount.__typename === "DiscountCodeApp";
-                  const discountCode = isCode
-                    ? discount.codes?.nodes?.[0]?.code
-                    : null;
-                  const status = (discount.status || "").toLowerCase();
+              <>
+                <div className="dd-list">
+                  {paginatedDiscounts.map((discount) => {
+                    const numericId = discount.id.split("/").pop();
+                    const editUrl = `https://admin.shopify.com/store/${shopDomainWithoutHost}/discounts/${numericId}`;
+                    const isCode = discount.__typename === "DiscountCodeApp";
+                    const discountCode = isCode
+                      ? discount.codes?.nodes?.[0]?.code
+                      : null;
+                    const status = (discount.status || "").toLowerCase();
 
-                  return (
-                    <article key={discount.id} className="dd-item">
-                      <div>
-                        <h3 className="dd-item-title">{discount.title}</h3>
-                        <div className="dd-meta">
-                          <span className={`dd-chip ${isCode ? "dd-chip--code" : ""}`}>
-                            {isCode
-                              ? discountCode || "Code"
-                              : "Automatic"}
-                          </span>
-                          <span className={`dd-chip dd-chip--${status}`}>
-                            {discount.status}
-                          </span>
+                    return (
+                      <article key={discount.id} className="dd-item">
+                        <div>
+                          <h3 className="dd-item-title">{discount.title}</h3>
+                          <div className="dd-meta">
+                            <span
+                              className={`dd-chip ${isCode ? "dd-chip--code" : ""}`}
+                            >
+                              {isCode ? discountCode || "Code" : "Automatic"}
+                            </span>
+                            <span className={`dd-chip dd-chip--${status}`}>
+                              {discount.status}
+                            </span>
+                          </div>
                         </div>
-                      </div>
-                      <a
-                        href={editUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="dd-manage"
+                        <a
+                          href={editUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="dd-manage"
+                        >
+                          Manage
+                        </a>
+                      </article>
+                    );
+                  })}
+                </div>
+
+                {discountTotalPages > 1 ? (
+                  <div className="dd-pagination">
+                    <span className="dd-pagination-info">
+                      Showing {(discountPage - 1) * DISCOUNTS_PER_PAGE + 1}–
+                      {Math.min(
+                        discountPage * DISCOUNTS_PER_PAGE,
+                        appDiscounts.length,
+                      )}{" "}
+                      of {appDiscounts.length}
+                    </span>
+                    <div className="dd-pagination-actions">
+                      <button
+                        type="button"
+                        className="dd-page-btn"
+                        disabled={discountPage <= 1}
+                        onClick={() =>
+                          setDiscountPage((page) => Math.max(1, page - 1))
+                        }
                       >
-                        Manage
-                      </a>
-                    </article>
-                  );
-                })}
-              </div>
+                        Previous
+                      </button>
+                      <span className="dd-page-num">
+                        Page {discountPage} / {discountTotalPages}
+                      </span>
+                      <button
+                        type="button"
+                        className="dd-page-btn"
+                        disabled={discountPage >= discountTotalPages}
+                        onClick={() =>
+                          setDiscountPage((page) =>
+                            Math.min(discountTotalPages, page + 1),
+                          )
+                        }
+                      >
+                        Next
+                      </button>
+                    </div>
+                  </div>
+                ) : null}
+              </>
             )}
           </div>
         </section>

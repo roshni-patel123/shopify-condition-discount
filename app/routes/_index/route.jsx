@@ -35,7 +35,13 @@ export default function App() {
           </p>
 
           {showForm ? (
-            <Form className={styles.form} method="post" action="/auth/login">
+            <Form
+              className={styles.form}
+              method="post"
+              action="/auth/login"
+              reloadDocument
+              target="_top"
+            >
               <label className={styles.label}>
                 <span className={styles.labelTitle}>Shop domain</span>
                 <input
