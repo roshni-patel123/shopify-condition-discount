@@ -30,4 +30,4 @@ description = "t:description"
 
   [extensions.input.variables]
   namespace = "migration"
-  key = "rules"
+  key = "active"

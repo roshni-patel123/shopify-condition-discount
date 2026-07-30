@@ -118,6 +118,25 @@ function App() {
     return <s-text>Loading...</s-text>;
   }
 
+  if (metafieldConfig?.isParent || Array.isArray(metafieldConfig?.children)) {
+    return (
+      <s-stack gap="base">
+        <s-heading>Condition Discount — Parent</s-heading>
+        <s-banner tone="info">
+          This is a system parent discount that stores many automatic offers.
+          Create, edit, activate, and delete child discounts in the Condition
+          Discount app — not in this Shopify admin panel.
+        </s-banner>
+        <s-text>
+          Children configured:{" "}
+          {Array.isArray(metafieldConfig.children)
+            ? metafieldConfig.children.length
+            : 0}
+        </s-text>
+      </s-stack>
+    );
+  }
+
   // Serialize all array selections into one string.
   // When this changes, the hidden s-text-field value changes and s-function-settings
   // detects the form is dirty, showing the Save/Update bar.
@@ -564,6 +583,8 @@ function parseMetafield(value) {
   try {
     const parsed = JSON.parse(value || "{}");
     return {
+      isParent: Boolean(parsed.isParent),
+      children: Array.isArray(parsed.children) ? parsed.children : undefined,
       offerType: parsed.offerType ?? "product",
       buyQuantity: Number(parsed.buyQuantity ?? 1),
       getQuantity: Number(parsed.getQuantity ?? 1),
@@ -583,6 +604,7 @@ function parseMetafield(value) {
         vendors: parsed.conditions?.vendors ?? [],
         excludeVendors: parsed.conditions?.excludeVendors ?? [],
         customerTags: parsed.conditions?.customerTags ?? [],
+        customerSegments: parsed.conditions?.customerSegments ?? [],
         countryEligibility: parsed.conditions?.countryEligibility ?? "all",
         includeCountries: parsed.conditions?.includeCountries ?? [],
         minimumSubtotal: Number(parsed.conditions?.minimumSubtotal ?? 0),
@@ -597,6 +619,8 @@ function parseMetafield(value) {
     };
   } catch {
     return {
+      isParent: false,
+      children: undefined,
       offerType: "product",
       buyQuantity: 1,
       getQuantity: 1,
@@ -614,6 +638,7 @@ function parseMetafield(value) {
         vendors: [],
         excludeVendors: [],
         customerTags: [],
+        customerSegments: [],
         countryEligibility: "all",
         includeCountries: [],
         minimumSubtotal: 0,

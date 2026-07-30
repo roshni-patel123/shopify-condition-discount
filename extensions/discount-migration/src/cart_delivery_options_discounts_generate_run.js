@@ -83,12 +83,26 @@ function isLineEligible(line, conditions) {
   return false;
 }
 
-function passesCartConditions(input, conditions, eligibleQuantity) {
+function getCustomerTagSet(input) {
+  const rows = input.cart.buyerIdentity?.customer?.hasTags || [];
+  const set = new Set();
+  for (const row of rows) {
+    if (row?.hasTag && row.tag) {
+      set.add(String(row.tag).trim().toLowerCase());
+    }
+  }
+  return set;
+}
+
+function passesCartConditions(input, conditions, eligibleQuantity, customerTagSet) {
   const minimumSubtotal = Number(conditions.minimumSubtotal) || 0;
   const maximumSubtotal = Number(conditions.maximumSubtotal) || 0;
   const minimumQuantity = Number(conditions.minimumQuantity) || 0;
   const maximumQuantity = Number(conditions.maximumQuantity) || 0;
   const includeCustomers = conditions.includeCustomers || [];
+  const customerTags = (conditions.customerTags || [])
+    .map((t) => String(t).trim())
+    .filter((t) => t && t !== "[]");
 
   const cartTotalAmount = parseFloat(input.cart.cost.subtotalAmount.amount);
 
@@ -100,6 +114,12 @@ function passesCartConditions(input, conditions, eligibleQuantity) {
   if (includeCustomers.length > 0) {
     const customerId = input.cart.buyerIdentity?.customer?.id;
     if (!customerId || !includeCustomers.includes(customerId)) return false;
+  }
+
+  if (customerTags.length > 0) {
+    const needed = customerTags.map((t) => t.toLowerCase());
+    const hasMatch = needed.some((tag) => customerTagSet.has(tag));
+    if (!hasMatch) return false;
   }
 
   return true;
@@ -124,6 +144,111 @@ function passesCountryConditions(deliveryGroup, conditions) {
   return includeCountries.includes(String(countryCode));
 }
 
+function unpackChildRow(row) {
+  if (!row) return null;
+  if (!Array.isArray(row)) return row;
+  const OFFER = ["product", "order", "bxgy", "shipping"];
+  const COND = {
+    ms: "minimumSubtotal",
+    xs: "maximumSubtotal",
+    mq: "minimumQuantity",
+    xq: "maximumQuantity",
+    v: "vendors",
+    xv: "excludeVendors",
+    t: "customerTags",
+    cu: "includeCustomers",
+    ic: "includeCollections",
+    xc: "excludeCollections",
+    ip: "includeProducts",
+    ep: "excludeProducts",
+    ce: "countryEligibility",
+    cc: "includeCountries",
+  };
+  const [id, title, ot, dt, value, priority, extra] = row;
+  const conditions = {};
+  if (extra?.c && typeof extra.c === "object") {
+    for (const [k, val] of Object.entries(extra.c)) {
+      if (COND[k]) conditions[COND[k]] = val;
+    }
+  }
+  return {
+    id,
+    title,
+    enabled: extra?.e === 0 ? false : true,
+    offerType: OFFER[ot] || "product",
+    discountType: dt === 1 ? "fixed" : "percentage",
+    value,
+    priority: priority ?? 10,
+    buyQuantity: extra?.bq ?? 1,
+    getQuantity: extra?.gq ?? 1,
+    includeCollectionIds: extra?.ic || [],
+    excludeCollectionIds: extra?.xc || [],
+    conditions,
+  };
+}
+
+function getChildren(configuration) {
+  if (Number(configuration.v) === 3 && Array.isArray(configuration.c)) {
+    return configuration.c
+      .map(unpackChildRow)
+      .filter((c) => c && c.enabled !== false);
+  }
+  if (Array.isArray(configuration.children)) {
+    return configuration.children
+      .map((row) => (Array.isArray(row) ? unpackChildRow(row) : row))
+      .filter((c) => c && c.enabled !== false);
+  }
+  if (Array.isArray(configuration.rules)) {
+    return configuration.rules.filter((c) => c && c.enabled !== false);
+  }
+  if (
+    configuration.offerType ||
+    configuration.discountType ||
+    configuration.conditions
+  ) {
+    return [
+      {
+        id: "legacy",
+        enabled: true,
+        // Delivery target only runs for SHIPPING-class discounts; legacy
+        // metafields may omit offerType — treat as shipping.
+        offerType: configuration.offerType || "shipping",
+        discountType: configuration.discountType || "percentage",
+        value: configuration.value ?? 100,
+        conditions: configuration.conditions || {},
+        priority: configuration.priority ?? 10,
+        title: configuration.title,
+      },
+    ];
+  }
+  return [];
+}
+
+function parseJsonSafe(raw) {
+  try {
+    return JSON.parse(raw || "{}");
+  } catch {
+    return {};
+  }
+}
+
+function getChildrenFromDiscount(discount) {
+  const chunkFields = [discount?.active, discount?.metafield, discount?.rules];
+  const merged = [];
+  const seen = new Set();
+  for (const field of chunkFields) {
+    if (!field?.value) continue;
+    for (const child of getChildren(parseJsonSafe(field.value))) {
+      const id = child?.id || JSON.stringify(child);
+      if (seen.has(id)) continue;
+      seen.add(id);
+      merged.push(child);
+    }
+    if (merged.length) break;
+  }
+  return merged;
+}
+
 /**
  * @param {RunInput} input
  * @returns {CartDeliveryOptionsDiscountsGenerateRunResult}
@@ -143,66 +268,101 @@ export function cartDeliveryOptionsDiscountsGenerateRun(input) {
     return EMPTY;
   }
 
-  const configuration = JSON.parse(
-    input?.discount?.metafield?.value ?? "{}",
+  const configuration = parseJsonSafe(
+    input?.discount?.active?.value ?? input?.discount?.rules?.value,
+  );
+  let children = getChildrenFromDiscount(input?.discount).filter((child) => {
+    const offerType = child.offerType || "product";
+    // Parent shipping children, or legacy SHIPPING-class discount without offerType
+    if (offerType === "shipping") return true;
+    if (!configuration.offerType && !configuration.children && !configuration.rules) {
+      return true;
+    }
+    return false;
+  });
+
+  children = [...children].sort(
+    (a, b) => (Number(a.priority) || 10) - (Number(b.priority) || 10),
   );
 
-  const {
-    offerType = "product",
-    discountType = "percentage",
-    value = 100,
-    conditions = {},
-  } = configuration;
-
-  // Only apply when this discount is configured as free shipping
-  // (legacy discounts with SHIPPING class and no offerType still work)
-  if (offerType !== "shipping" && configuration.offerType) {
+  if (children.length === 0) {
     return EMPTY;
   }
 
-  let eligibleQuantity = 0;
-  const eligibleLines = [];
-  for (const line of input.cart.lines) {
-    if (isLineEligible(line, conditions)) {
-      eligibleLines.push(line);
-      eligibleQuantity += Number(line.quantity) || 0;
+  const customerTagSet = getCustomerTagSet(input);
+  const candidates = [];
+
+  for (const child of children) {
+    const discountType = child.discountType || "percentage";
+    const value = child.value ?? 100;
+    const raw = child.conditions || {};
+    const conditions = {
+      ...raw,
+      includeCollections:
+        (raw.includeCollections && raw.includeCollections.length
+          ? raw.includeCollections
+          : child.includeCollectionIds) || [],
+      excludeCollections:
+        (raw.excludeCollections && raw.excludeCollections.length
+          ? raw.excludeCollections
+          : child.excludeCollectionIds) || [],
+    };
+
+    let eligibleQuantity = 0;
+    const eligibleLines = [];
+    for (const line of input.cart.lines) {
+      if (isLineEligible(line, conditions)) {
+        eligibleLines.push(line);
+        eligibleQuantity += Number(line.quantity) || 0;
+      }
     }
+
+    if (input.cart.lines.length > 0 && eligibleLines.length === 0) {
+      continue;
+    }
+
+    if (
+      !passesCartConditions(
+        input,
+        conditions,
+        eligibleQuantity,
+        customerTagSet,
+      )
+    ) {
+      continue;
+    }
+
+    if (!passesCountryConditions(firstDeliveryGroup, conditions)) {
+      continue;
+    }
+
+    const shippingOff =
+      discountType === "percentage"
+        ? { percentage: { value: parseFloat(value) || 100 } }
+        : { fixedAmount: { amount: parseFloat(value) || 0 } };
+
+    candidates.push({
+      message: child.title || "FREE DELIVERY",
+      targets: [
+        {
+          deliveryGroup: {
+            id: firstDeliveryGroup.id,
+          },
+        },
+      ],
+      value: shippingOff,
+    });
   }
 
-  if (input.cart.lines.length > 0 && eligibleLines.length === 0) {
+  if (candidates.length === 0) {
     return EMPTY;
   }
-
-  if (!passesCartConditions(input, conditions, eligibleQuantity)) {
-    return EMPTY;
-  }
-
-  if (!passesCountryConditions(firstDeliveryGroup, conditions)) {
-    return EMPTY;
-  }
-
-  const shippingOff =
-    discountType === "percentage"
-      ? { percentage: { value: parseFloat(value) || 100 } }
-      : { fixedAmount: { amount: parseFloat(value) || 0 } };
 
   return {
     operations: [
       {
         deliveryDiscountsAdd: {
-          candidates: [
-            {
-              message: "FREE DELIVERY",
-              targets: [
-                {
-                  deliveryGroup: {
-                    id: firstDeliveryGroup.id,
-                  },
-                },
-              ],
-              value: shippingOff,
-            },
-          ],
+          candidates,
           selectionStrategy: DeliveryDiscountSelectionStrategy.All,
         },
       },

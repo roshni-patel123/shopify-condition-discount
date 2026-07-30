@@ -1,4 +1,4 @@
-query CartInput($includeCollectionIds: [ID!], $excludeCollectionIds: [ID!]) {
+query CartInput($includeCollectionIds: [ID!], $excludeCollectionIds: [ID!], $customerTagsUnion: [String!]) {
   cart {
     cost {
       subtotalAmount {
@@ -8,6 +8,10 @@ query CartInput($includeCollectionIds: [ID!], $excludeCollectionIds: [ID!]) {
     buyerIdentity {
       customer {
         id
+        hasTags(tags: $customerTagsUnion) {
+          tag
+          hasTag
+        }
       }
     }
     lines {
@@ -37,7 +41,7 @@ query CartInput($includeCollectionIds: [ID!], $excludeCollectionIds: [ID!]) {
   }
   discount {
     discountClasses
-    metafield(namespace: "migration", key: "rules") {
+    active: metafield(namespace: "migration", key: "active") {
       value
     }
   }
