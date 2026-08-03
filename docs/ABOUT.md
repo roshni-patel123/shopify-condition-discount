@@ -41,7 +41,7 @@ Rules are stored on the discount metafield `migration.rules` (JSON) and read by 
 ## Database
 
 Prisma stores **sessions only** (`Session` model). Discount definitions live in Shopify.  
-Local default: SQLite (`prisma/dev.sqlite`). Production: use PostgreSQL via `DATABASE_URL`.
+Local + production: **MySQL** via `DATABASE_URL` (see [PUBLISH.md](./PUBLISH.md)).
 
 ## Multi-store model
 
@@ -53,8 +53,7 @@ Local default: SQLite (`prisma/dev.sqlite`). Production: use PostgreSQL via `DAT
 ## What is never stored in GitHub
 
 - `.env` / API secrets
-- SQLite / production DB files with access tokens
+- Production MySQL data (sessions / access tokens)
 - `.shopify/` CLI cache, tunnels, and store URLs
-- Local debug scripts that print tokens (`query.js` is ignored)
 
 See [SETUP.md](./SETUP.md) and the root [README.md](../README.md) to run the app on your own stores.

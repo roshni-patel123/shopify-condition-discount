@@ -5,29 +5,31 @@ generator client {
   provider = "prisma-client-js"
 }
 
-// Local: set DATABASE_URL="file:./dev.sqlite" and provider sqlite below
-// Production (multi-store): use PostgreSQL — see docs/PUBLISH.md
+// MySQL for local + production (multi-store sessions)
+// DATABASE_URL="mysql://USER:PASSWORD@HOST:3306/DB_NAME"
 datasource db {
-  provider = "sqlite"
+  provider = "mysql"
   url      = env("DATABASE_URL")
 }
 
 model Session {
-  id                  String    @id
-  shop                String
-  state               String
+  id                  String    @id @db.VarChar(191)
+  shop                String    @db.VarChar(191)
+  state               String    @db.VarChar(191)
   isOnline            Boolean   @default(false)
-  scope               String?
+  scope               String?   @db.Text
   expires             DateTime?
-  accessToken         String
+  accessToken         String    @db.Text
   userId              BigInt?
-  firstName           String?
-  lastName            String?
-  email               String?
+  firstName           String?   @db.VarChar(191)
+  lastName            String?   @db.VarChar(191)
+  email               String?   @db.VarChar(191)
   accountOwner        Boolean   @default(false)
-  locale              String?
+  locale              String?   @db.VarChar(191)
   collaborator        Boolean?  @default(false)
   emailVerified       Boolean?  @default(false)
-  refreshToken        String?
+  refreshToken        String?   @db.Text
   refreshTokenExpires DateTime?
+
+  @@index([shop])
 }

@@ -1,2 +1,0 @@
-# This file should contain each migration timestamp present in migrations_postgresql/
-provider = "postgresql"

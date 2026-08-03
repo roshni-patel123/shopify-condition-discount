@@ -28,24 +28,25 @@ npm install
 
 ## 3. Database
 
-Sessions (OAuth tokens per shop) are stored with **Prisma**.
+Sessions (OAuth tokens per shop) are stored with **Prisma + MySQL**.
 
-### Local — SQLite (default)
+1. Create a MySQL database (e.g. `condition_discount`).
+2. Set in `.env`:
+
+```env
+DATABASE_URL="mysql://USER:PASSWORD@127.0.0.1:3306/condition_discount"
+```
+
+3. Run:
 
 ```bash
 npm run setup
 # prisma generate && prisma migrate deploy
 ```
 
-Creates `prisma/dev.sqlite` (gitignored — contains access tokens).
+Creates the `Session` table. Each installed store gets its own session row.
 
-### Production — PostgreSQL
-
-1. Set `DATABASE_URL` in the host environment.
-2. Change `prisma/schema.prisma` datasource to `postgresql` + `env("DATABASE_URL")`.
-3. Run `npm run setup` (or `npx prisma migrate deploy`).
-
-Full details: [README → Database setup](../README.md#3-database-setup)
+Full details: [README → Database setup](../README.md#3-database) · [PUBLISH.md](./PUBLISH.md)
 
 ---
 
@@ -91,7 +92,7 @@ npm run deploy
 
 ## 8. Production checklist
 
-1. Host app + PostgreSQL  
+1. Host app + **MySQL**  
 2. Set env secrets (`SHOPIFY_*`, `SCOPES`, `DATABASE_URL`, `NODE_ENV=production`)  
 3. Update Partners URLs  
 4. `npm run setup` && `npm run build` && `npm run start`  

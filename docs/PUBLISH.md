@@ -11,15 +11,30 @@ Functions were already deployed; the **embedded app UI** still needs a permanent
 | Goal | How |
 |------|-----|
 | Open app without `npm run dev` | Host Node app on Render (permanent HTTPS URL) |
-| Use on many stores at once | One app URL + Postgres sessions (one row per shop) |
+| Use on many stores at once | One app URL + **MySQL** sessions (one row per shop) |
 | Cart discounts | Already published via `shopify app deploy` |
 
 ---
 
-## Step 1 — Host the app (Render)
+## Step 1 — Create a MySQL database
+
+Create an empty database (local or cloud), for example:
+
+- Local: XAMPP / MySQL Workbench → create DB `condition_discount`
+- Cloud: PlanetScale, Railway, Aiven, cPanel MySQL, etc.
+
+Connection string format:
+
+```env
+DATABASE_URL="mysql://USER:PASSWORD@HOST:3306/condition_discount"
+```
+
+---
+
+## Step 2 — Host the app (Render)
 
 1. Push this project to **GitHub**.
-2. Open [render.com](https://render.com) → **New** → **Blueprint**.
+2. Open [render.com](https://render.com) → **New** → **Blueprint** (or Web Service).
 3. Select the repo (uses `render.yaml`).
 4. Fill secrets when asked:
 
@@ -27,19 +42,21 @@ Functions were already deployed; the **embedded app UI** still needs a permanent
 |---------|-----------------|
 | `SHOPIFY_API_KEY` | Partners → Apps → Condition Discount → Client ID |
 | `SHOPIFY_API_SECRET` | Partners → Client secret |
-| `SHOPIFY_APP_URL` | After first deploy: `https://condition-discount.onrender.com` (your real URL) |
+| `SHOPIFY_APP_URL` | After first deploy: `https://condition-discount.onrender.com` |
+| `DATABASE_URL` | Your MySQL URL from Step 1 |
 
 5. Deploy. Wait until the service is **Live**.
 6. Open `https://YOUR-SERVICE.onrender.com/ping` — should show `ok`.
 
+On start, Render runs `prisma migrate deploy` and creates the `Session` table in MySQL.
+
 ---
 
-## Step 2 — Point Shopify at the permanent URL
+## Step 3 — Point Shopify at the permanent URL
 
 1. Edit [`shopify.app.production.toml`](../shopify.app.production.toml):
-   - Replace every `YOUR_APP_HOST` with your Render host  
-     (example: `condition-discount.onrender.com` — no `https://` in the placeholder, full URLs already include it).
-2. In the project folder run:
+   - Replace every `YOUR_APP_HOST` with your Render host.
+2. Run:
 
 ```powershell
 npx shopify app config use shopify.app.production.toml
@@ -55,23 +72,23 @@ npx shopify app deploy --allow-updates --message "Production URLs for multi-stor
 
 ---
 
-## Step 3 — Install on store 1 and store 2
+## Step 4 — Install on store 1 and store 2
 
 1. Partners → your app → **Distribution** → **Custom distribution** (or install link).
 2. Open the install link on **store A** → Install.
 3. Open the same install link on **store B** → Install.
 
-Both stores use the **same** hosted app. Sessions are stored in Postgres by shop domain — they work at the same time.
+Both stores use the **same** hosted app. Sessions are stored in MySQL by shop domain — they work at the same time.
 
 ---
 
-## Step 4 — Local `.env` (so your laptop still works)
+## Step 5 — Local `.env` (laptop)
 
 ```env
-DATABASE_URL="file:./dev.sqlite"
+DATABASE_URL="mysql://root:PASSWORD@127.0.0.1:3306/condition_discount"
 ```
 
-Then:
+Create the local database, then:
 
 ```powershell
 npx shopify app config use shopify.app.toml
@@ -99,22 +116,23 @@ SHOPIFY_DISCOUNT_MIGRATION_ACCESS_TOKEN=<offline-or-admin-token>
 
 ## Checklist
 
+- [ ] MySQL database created  
+- [ ] `DATABASE_URL` set (local + Render)  
 - [ ] Render service live + `/ping` ok  
 - [ ] `SHOPIFY_APP_URL` = Render URL  
 - [ ] Partners App URL = Render URL (no Cloudflare)  
 - [ ] `shopify app deploy` with production config  
 - [ ] App installed on each store  
-- [ ] Open **Apps → Condition Discount** on store 2 without `npm run dev`
 
 ---
 
 ## FAQ
 
 **Still see trycloudflare.com?**  
-Partners URL was not updated, or a store still has an old “dev preview”. Re-open install link from Partners after Step 2.
+Partners URL was not updated. Re-run Step 3 and re-open the install link.
 
 **Free Render sleeps?**  
-Free web services sleep after idle; first open can take ~30s. Upgrade plan if you need always-on.
+Free web services sleep after idle; first open can take ~30s.
 
 **Functions vs app UI?**  
-Functions (cart discounts) already run on Shopify. Hosting is for the **admin app screen** and OAuth for each store.
+Functions (cart discounts) already run on Shopify. Hosting + MySQL is for the **admin app** and OAuth sessions per store.

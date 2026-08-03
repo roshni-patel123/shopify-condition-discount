@@ -78,7 +78,7 @@ For local work, `shopify app dev` usually fills in the Shopify keys and tunnel U
 | `SHOPIFY_API_SECRET` | Keep this private |
 | `SCOPES` | Same list as in `shopify.app.toml` |
 | `SHOPIFY_APP_URL` | HTTPS URL of the app |
-| `DATABASE_URL` | Needed when you move off SQLite (see below) |
+| `DATABASE_URL` | MySQL connection string (see below) |
 
 Scopes used by this app:
 
@@ -92,21 +92,22 @@ Don’t commit `.env`.
 
 We use Prisma only for **sessions** (access tokens per shop). Discount data lives in Shopify.
 
-**Local (default) — SQLite**
+**MySQL (local + production)**
 
-`prisma/schema.prisma` uses `DATABASE_URL`. For local SQLite put this in `.env`:
+1. Create a MySQL database, e.g. `condition_discount`.
+2. In `.env`:
 
 ```env
-DATABASE_URL="file:./dev.sqlite"
+DATABASE_URL="mysql://USER:PASSWORD@127.0.0.1:3306/condition_discount"
 ```
 
-Then:
+3. Run:
 
 ```bash
 npm run setup
 ```
 
-That runs `prisma generate` and `prisma migrate deploy`. You’ll get `prisma/dev.sqlite` — it’s gitignored on purpose (tokens live there).
+That runs `prisma generate` and `prisma migrate deploy` (creates the `Session` table).
 
 Useful extras:
 
@@ -115,37 +116,7 @@ npx prisma studio          # peek at sessions
 npx prisma migrate reset   # wipe local DB and re-migrate
 ```
 
-**Production — PostgreSQL (recommended)**
-
-1. Create a Postgres database.  
-2. In `prisma/schema.prisma`, switch the datasource to something like:
-
-```prisma
-datasource db {
-  provider = "postgresql"
-  url      = env("DATABASE_URL")
-}
-```
-
-3. Set:
-
-```env
-DATABASE_URL="postgresql://USER:PASSWORD@HOST:5432/DB_NAME?sslmode=require"
-```
-
-4. Run:
-
-```bash
-npm run setup
-```
-
-If Prisma wants a new migration after the provider change:
-
-```bash
-npx prisma migrate dev --name use_postgresql
-```
-
-Each store that installs the app gets its own session row. That’s how one deployment serves many shops.
+Each store that installs the app gets its own session row in MySQL. That’s how one deployment serves many shops.
 
 ### 4. Link your Partner app
 
@@ -179,12 +150,12 @@ After that, open a discount and hit Save once if something looks stale.
 ## Production
 
 **Multi-store / no local tunnel:** follow [docs/PUBLISH.md](docs/PUBLISH.md)
-(host on Render, point Partners URLs away from `trycloudflare.com`, install on each store).
+(host on Render, MySQL for sessions, point Partners URLs away from `trycloudflare.com`, install on each store).
 
 Rough checklist:
 
 1. Host the Node app somewhere (Fly, Render, Cloud Run, etc.).  
-2. Use Postgres and set `DATABASE_URL`.  
+2. Use **MySQL** and set `DATABASE_URL`.  
 3. Set `NODE_ENV=production`, `SHOPIFY_API_KEY`, `SHOPIFY_API_SECRET`, `SCOPES`, `SHOPIFY_APP_URL`.  
 4. Point the Partner app URL / redirect URLs at that host.  
 5. On the server: `npm run setup && npm run build && npm run start`  
@@ -205,11 +176,11 @@ docker run -p 3000:3000 \
   -e SHOPIFY_API_SECRET=... \
   -e SCOPES=... \
   -e SHOPIFY_APP_URL=https://your-domain.com \
-  -e DATABASE_URL=postgresql://... \
+  -e DATABASE_URL=mysql://USER:PASSWORD@HOST:3306/DB_NAME \
   condition-discount
 ```
 
-`docker-start` migrates then starts the server. Prefer Postgres in Docker; if you stick with SQLite, mount a volume for the DB file.
+`docker-start` runs migrations then starts the server. Point `DATABASE_URL` at MySQL (reachable from the container).
 
 ---
 
@@ -230,9 +201,7 @@ docker run -p 3000:3000 \
 ## Don’t commit these
 
 - `.env` — secrets  
-- `prisma/*.sqlite` — shop tokens  
 - `.shopify/` — CLI junk / store URL / logs  
-- `query.js` — old debug script, can print tokens  
 
 `.gitignore` already covers this. `.env.example` is fine to keep in the repo.
 
