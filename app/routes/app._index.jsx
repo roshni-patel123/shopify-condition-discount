@@ -1324,6 +1324,7 @@ export default function Index() {
   const [editingNodeTypename, setEditingNodeTypename] = useState("");
   const [formKey, setFormKey] = useState(0);
   const [formBaseline, setFormBaseline] = useState("");
+  const [confirmDialog, setConfirmDialog] = useState(null);
   const handledFetcherDataRef = useRef(null);
   const captureBaselineRef = useRef(false);
 
@@ -1702,11 +1703,42 @@ export default function Index() {
 
   const requestLeaveForm = () => {
     if (pageView === "form" && isEditing && isDirty) {
-      if (!confirm("You have unsaved changes. Leave without saving?")) {
-        return;
-      }
+      setConfirmDialog({
+        title: "Unsaved changes",
+        message: "You have unsaved changes. Leave without saving?",
+        confirmLabel: "Leave",
+        tone: "critical",
+        onConfirm: () => goToList(),
+      });
+      return;
     }
     goToList();
+  };
+
+  const askDeleteDiscount = (discount) => {
+    const isCode = discount.__typename === "DiscountCodeApp";
+    const isChild = Boolean(discount.isChild);
+    setConfirmDialog({
+      title: isCode ? "Delete discount code" : "Delete automatic discount",
+      message: isCode
+        ? `Delete “${discount.title}”? This cannot be undone.`
+        : `Delete “${discount.title}”? This cannot be undone.`,
+      confirmLabel: "Delete",
+      tone: "critical",
+      onConfirm: () => {
+        const data = isChild
+          ? { intent: "deleteChild", childListId: discount.id }
+          : {
+              intent: "deleteNode",
+              discountNodeId: discount.id,
+              discountTypename: discount.__typename || "",
+            };
+        fetcher.submit(data, { method: "post" });
+        shopify.toast.show(
+          isCode ? "Deleting discount code…" : "Deleting discount…",
+        );
+      },
+    });
   };
 
   const goToList = () => {
@@ -1730,10 +1762,16 @@ export default function Index() {
   };
 
   useEffect(() => {
-    if (!fetcher.data?.success) return;
-    // Avoid re-handling the same fetcher result (toast/reset loops after revalidation)
+    if (!fetcher.data) return;
     if (handledFetcherDataRef.current === fetcher.data) return;
     handledFetcherDataRef.current = fetcher.data;
+
+    if (fetcher.data.error) {
+      shopify.toast.show(String(fetcher.data.error), { isError: true });
+      return;
+    }
+
+    if (!fetcher.data.success) return;
 
     if (fetcher.data.redirectUrl) {
       shopify.toast.show("Discount created successfully!");
@@ -2973,6 +3011,20 @@ export default function Index() {
           cursor: not-allowed;
         }
 
+        .dd-modal--confirm {
+          max-width: 420px;
+        }
+
+        .dd-modal-add--danger {
+          background: var(--danger-ink);
+          border-color: var(--danger-ink);
+          color: #fff;
+        }
+
+        .dd-modal-add--danger:hover:not(:disabled) {
+          filter: brightness(0.95);
+        }
+
         @media (max-width: 720px) {
           .dd-row-3 { grid-template-columns: 1fr; }
         }
@@ -3219,7 +3271,16 @@ export default function Index() {
                           </button>
                           {isChild ? (
                             <>
-                              <fetcher.Form method="post">
+                              <fetcher.Form
+                                method="post"
+                                onSubmit={() => {
+                                  shopify.toast.show(
+                                    discount.enabled === false
+                                      ? "Activating discount…"
+                                      : "Deactivating discount…",
+                                  );
+                                }}
+                              >
                                 <input
                                   type="hidden"
                                   name="intent"
@@ -3236,37 +3297,26 @@ export default function Index() {
                                     : "Deactivate"}
                                 </button>
                               </fetcher.Form>
-                              <fetcher.Form method="post">
-                                <input
-                                  type="hidden"
-                                  name="intent"
-                                  value="deleteChild"
-                                />
-                                <input
-                                  type="hidden"
-                                  name="childListId"
-                                  value={discount.id}
-                                />
-                                <button
-                                  type="submit"
-                                  className="dd-page-btn dd-page-btn--danger"
-                                  onClick={(e) => {
-                                    if (
-                                      !confirm(
-                                        "Delete this automatic discount?",
-                                      )
-                                    ) {
-                                      e.preventDefault();
-                                    }
-                                  }}
-                                >
-                                  Delete
-                                </button>
-                              </fetcher.Form>
+                              <button
+                                type="button"
+                                className="dd-page-btn dd-page-btn--danger"
+                                onClick={() => askDeleteDiscount(discount)}
+                              >
+                                Delete
+                              </button>
                             </>
                           ) : (
                             <>
-                              <fetcher.Form method="post">
+                              <fetcher.Form
+                                method="post"
+                                onSubmit={() => {
+                                  shopify.toast.show(
+                                    isActive
+                                      ? "Deactivating discount…"
+                                      : "Activating discount…",
+                                  );
+                                }}
+                              >
                                 <input
                                   type="hidden"
                                   name="intent"
@@ -3291,40 +3341,13 @@ export default function Index() {
                                   {isActive ? "Deactivate" : "Activate"}
                                 </button>
                               </fetcher.Form>
-                              <fetcher.Form method="post">
-                                <input
-                                  type="hidden"
-                                  name="intent"
-                                  value="deleteNode"
-                                />
-                                <input
-                                  type="hidden"
-                                  name="discountNodeId"
-                                  value={discount.id}
-                                />
-                                <input
-                                  type="hidden"
-                                  name="discountTypename"
-                                  value={discount.__typename || ""}
-                                />
-                                <button
-                                  type="submit"
-                                  className="dd-page-btn dd-page-btn--danger"
-                                  onClick={(e) => {
-                                    if (
-                                      !confirm(
-                                        isCode
-                                          ? "Delete this discount code?"
-                                          : "Delete this automatic discount?",
-                                      )
-                                    ) {
-                                      e.preventDefault();
-                                    }
-                                  }}
-                                >
-                                  Delete
-                                </button>
-                              </fetcher.Form>
+                              <button
+                                type="button"
+                                className="dd-page-btn dd-page-btn--danger"
+                                onClick={() => askDeleteDiscount(discount)}
+                              >
+                                Delete
+                              </button>
                             </>
                           )}
                         </div>
@@ -4331,6 +4354,62 @@ export default function Index() {
         </aside>
         )}
       </div>
+
+      {confirmDialog ? (
+        <div
+          className="dd-modal-backdrop"
+          onClick={() => setConfirmDialog(null)}
+        >
+          <div
+            className="dd-modal dd-modal--confirm"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="confirm-modal-title"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="dd-modal-header">
+              <h3 id="confirm-modal-title">{confirmDialog.title}</h3>
+              <button
+                type="button"
+                className="dd-modal-close"
+                aria-label="Close"
+                onClick={() => setConfirmDialog(null)}
+              >
+                ×
+              </button>
+            </div>
+            <div className="dd-modal-body">
+              <p style={{ margin: 0, color: "var(--ink-soft)", lineHeight: 1.5 }}>
+                {confirmDialog.message}
+              </p>
+            </div>
+            <div className="dd-modal-footer">
+              <button
+                type="button"
+                className="dd-modal-cancel"
+                onClick={() => setConfirmDialog(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className={`dd-modal-add${
+                  confirmDialog.tone === "critical"
+                    ? " dd-modal-add--danger"
+                    : ""
+                }`}
+                onClick={() => {
+                  const action = confirmDialog.onConfirm;
+                  setConfirmDialog(null);
+                  action?.();
+                }}
+              >
+                {confirmDialog.confirmLabel || "Confirm"}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       {customerBrowseOpen ? (
         <div

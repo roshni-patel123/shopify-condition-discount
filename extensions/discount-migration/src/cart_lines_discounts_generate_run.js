@@ -140,7 +140,7 @@ function passesCartConditions(input, conditions, eligibleQuantity, customerTagSe
     .filter((t) => t && t !== "[]");
 
   const cartTotalAmount = parseFloat(input.cart.cost.subtotalAmount.amount);
-
+  
   if (minimumSubtotal > 0 && cartTotalAmount < minimumSubtotal) return false;
   if (maximumSubtotal > 0 && cartTotalAmount > maximumSubtotal) return false;
 

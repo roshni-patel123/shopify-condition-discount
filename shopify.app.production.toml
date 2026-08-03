@@ -1,0 +1,39 @@
+# Learn more: https://shopify.dev/docs/apps/tools/cli/configuration
+# Production config — permanent URL (NOT Cloudflare tunnel).
+# After you get a host URL (e.g. https://condition-discount.onrender.com):
+#   1. Replace YOUR_APP_HOST below
+#   2. shopify app config use production
+#   3. shopify app deploy --allow-updates
+#
+# Local work: shopify app config use (default shopify.app.toml) + npm run dev
+
+client_id = "90a48877296e74025d6576485bdb6c5f"
+name = "Condition Discount"
+handle = "condition-discounts"
+application_url = "https://YOUR_APP_HOST"
+embedded = true
+
+[access_scopes]
+scopes = "read_products,write_products,read_customers,read_discounts,write_discounts,write_metaobjects,write_metaobject_definitions"
+
+[webhooks]
+api_version = "2026-10"
+
+  [[webhooks.subscriptions]]
+  uri = "/webhooks/app/uninstalled"
+  topics = [ "app/uninstalled" ]
+
+  [[webhooks.subscriptions]]
+  uri = "/webhooks/app/scopes_update"
+  topics = [ "app/scopes_update" ]
+
+[auth]
+redirect_urls = [
+  "https://YOUR_APP_HOST/auth/callback",
+  "https://YOUR_APP_HOST/auth/shopify/callback",
+  "https://YOUR_APP_HOST/api/auth/callback"
+]
+
+[build]
+# Important: do NOT let local `npm run dev` overwrite production URLs
+automatically_update_urls_on_dev = false

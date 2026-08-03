@@ -94,7 +94,13 @@ We use Prisma only for **sessions** (access tokens per shop). Discount data live
 
 **Local (default) — SQLite**
 
-`prisma/schema.prisma` already points at `file:dev.sqlite`.
+`prisma/schema.prisma` uses `DATABASE_URL`. For local SQLite put this in `.env`:
+
+```env
+DATABASE_URL="file:./dev.sqlite"
+```
+
+Then:
 
 ```bash
 npm run setup
@@ -171,6 +177,9 @@ After that, open a discount and hit Save once if something looks stale.
 ---
 
 ## Production
+
+**Multi-store / no local tunnel:** follow [docs/PUBLISH.md](docs/PUBLISH.md)
+(host on Render, point Partners URLs away from `trycloudflare.com`, install on each store).
 
 Rough checklist:
 
