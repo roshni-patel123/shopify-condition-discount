@@ -529,12 +529,8 @@ export function cartLinesDiscountsGenerateRun(input) {
       } else if (!productCandidate) {
         productCandidate = built.candidate;
       }
-    } catch (error) {
-      console.error(
-        "Child discount failed:",
-        child?.id || child?.title || "unknown",
-        error?.message || error,
-      );
+    } catch {
+      // Skip invalid child and continue evaluating others.
     }
   }
 

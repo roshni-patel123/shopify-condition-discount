@@ -96,10 +96,6 @@ export const loader = async ({ request }) => {
     const responseJson = await response.json();
 
     if (responseJson.errors?.length) {
-      console.error(
-        "GraphQL errors:",
-        JSON.stringify(responseJson.errors, null, 2),
-      );
       graphqlError = responseJson.errors.map((e) => e.message).join("; ");
     }
 
@@ -143,8 +139,8 @@ export const loader = async ({ request }) => {
               : { ...row, status: "EXPIRED", enabled: false },
           );
           childRows.push(...rows);
-        } catch (error) {
-          console.error("Failed to load parent children:", discount.id, error);
+        } catch {
+          // Skip this parent if children cannot be loaded.
         }
         continue;
       }
@@ -153,17 +149,6 @@ export const loader = async ({ request }) => {
 
     appDiscounts = [...childRows, ...legacyDiscounts];
   } catch (error) {
-    const graphQLErrors =
-      error?.body?.errors?.graphQLErrors ||
-      error?.body?.errors ||
-      error?.response?.body?.errors;
-    console.error("Discount loader failed:", error?.message || error);
-    if (graphQLErrors) {
-      console.error(
-        "GraphQL error details:",
-        JSON.stringify(graphQLErrors, null, 2),
-      );
-    }
     graphqlError =
       error?.message ||
       "Failed to load discount data from Shopify. Check app scopes and try reinstalling the app.";

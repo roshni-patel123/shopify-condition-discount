@@ -31,7 +31,6 @@ export const loader = async ({ request }) => {
       error: json.errors?.[0]?.message || null,
     };
   } catch (error) {
-    console.error("Customer tags route failed:", error?.message || error);
     return { tags: [], error: error?.message || "Failed to load customer tags" };
   }
 };

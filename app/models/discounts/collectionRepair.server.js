@@ -70,7 +70,6 @@ export async function repairDiscountCollectionMetafields(
       );
       const json = await response.json();
       if (json.errors?.length) {
-        console.error("Repair query errors:", ownerId, json.errors);
         continue;
       }
 
@@ -161,19 +160,12 @@ export async function repairDiscountCollectionMetafields(
       const saveJson = await saveResponse.json();
       const userErrors = saveJson?.data?.metafieldsSet?.userErrors || [];
       if (userErrors.length) {
-        console.error("Repair save errors:", ownerId, userErrors);
         continue;
       }
 
       repaired += 1;
-      console.log(
-        "Repaired discount collections:",
-        ownerId,
-        "includeProductsFromCollections=",
-        includeCollectionProductIds.length,
-      );
-    } catch (error) {
-      console.error("Failed to repair discount metafield:", ownerId, error);
+    } catch {
+      // Skip this discount and continue repairing others.
     }
   }
 

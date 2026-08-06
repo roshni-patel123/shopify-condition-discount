@@ -27,7 +27,6 @@ export const loader = async ({ request }) => {
       error: json.errors?.[0]?.message || null,
     };
   } catch (error) {
-    console.error("Customers route failed:", error?.message || error);
     return { customers: [], error: error?.message || "Failed to load customers" };
   }
 };

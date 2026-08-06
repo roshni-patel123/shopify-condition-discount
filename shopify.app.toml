@@ -1,38 +1,15 @@
 # Learn more about configuring your app at https://shopify.dev/docs/apps/tools/cli/configuration
+# Local multi-store: keep `npm run dev` running. Tunnel URL changes on restart —
+# update this file + redeploy (or let CLI Update URLs) when the tunnel changes.
 
 client_id = "90a48877296e74025d6576485bdb6c5f"
 name = "Condition Discount"
 handle = "condition-discounts"
-application_url = "https://example.com"
+application_url = "https://reliability-disabilities-fiction-wallet.trycloudflare.com"
 embedded = true
 
 [access_scopes]
 scopes = "read_products,write_products,read_customers,read_discounts,write_discounts,write_metaobjects,write_metaobject_definitions"
-embedded = true
-
-[product.metafields.app.demo_info]
-type = "single_line_text_field"
-name = "Demo Source Info"
-description = "Tracks products created by the Shopify app template for development"
-
-  [product.metafields.app.demo_info.access]
-  admin = "merchant_read_write"
-
-[metaobjects.app.example]
-name = "Example"
-description = "An example metaobject definition created by this template"
-
-  [metaobjects.app.example.access]
-  admin = "merchant_read_write"
-
-[metaobjects.app.example.fields.title]
-name = "Title"
-type = "single_line_text_field"
-required = true
-
-[metaobjects.app.example.fields.description]
-name = "Description"
-type = "multi_line_text_field"
 
 [webhooks]
 api_version = "2026-10"
@@ -46,7 +23,11 @@ api_version = "2026-10"
   topics = [ "app/scopes_update" ]
 
 [auth]
-redirect_urls = [ "https://example.com/api/auth" ]
+redirect_urls = [
+  "https://reliability-disabilities-fiction-wallet.trycloudflare.com/auth/callback",
+  "https://reliability-disabilities-fiction-wallet.trycloudflare.com/auth/shopify/callback",
+  "https://reliability-disabilities-fiction-wallet.trycloudflare.com/api/auth/callback"
+]
 
 [build]
 automatically_update_urls_on_dev = true

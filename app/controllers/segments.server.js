@@ -29,7 +29,6 @@ export const loader = async ({ request }) => {
       error: json.errors?.[0]?.message || null,
     };
   } catch (error) {
-    console.error("Segments route failed:", error?.message || error);
     return {
       segments: [],
       error: error?.message || "Failed to load customer segments",

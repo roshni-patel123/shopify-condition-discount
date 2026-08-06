@@ -138,14 +138,6 @@ async function resolveFunctionId(admin) {
 }
 
 async function main() {
-  console.log("========== BULK CHILD CREATE ==========");
-  console.log(`Store:     ${STORE}`);
-  console.log(`Count:     ${COUNT}`);
-  console.log(`Page size: ${PAGE_SIZE}`);
-  console.log(`Delay ms:  ${DELAY_MS}`);
-  console.log(`Parents:   max 2 Catalog (compact rules…rules_3)`);
-  console.log(`Run tag:   ${RUN_TAG}`);
-  console.log("=======================================\n");
 
   const admin = createAdmin();
   const discountFunction = await resolveFunctionId(admin);
@@ -238,11 +230,6 @@ async function main() {
     );
   }
 
-  console.log("========== SUMMARY ==========");
-  console.log(`Requested: ${COUNT}`);
-  console.log(`Created:   ${allCreated.length}`);
-  console.log(`Failed:    ${allFailed.length}`);
-  console.log(`Parents:   ${parentsUsed.size}`);
   for (const p of parentsUsed.values()) {
     const n = allCreated.filter((c) => c.parentId === p.id).length;
     console.log(`  - ${p.title}: ${n} children this run`);

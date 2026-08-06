@@ -636,8 +636,7 @@ export default function DiscountIndexPage() {
       if (selection) {
         setSelection(selection.map((item) => item.id));
       }
-    } catch (error) {
-      console.error("Resource picker failed:", error);
+    } catch {
       shopify.toast.show("Could not open resource picker");
     }
   };

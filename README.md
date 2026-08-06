@@ -31,8 +31,10 @@ If you change collections on a discount, use **Sync collection rules** on the ap
 │   ├── discount/           # Settings UI on the discount page
 │   ├── discount-migration/ # Function (cart + shipping)
 │   └── migration-discount/ # Function (same rule model)
-├── prisma/                 # OAuth sessions (per shop)
-├── docs/                   # Extra notes
+├── prisma/                 # MySQL sessions (schema + migrations)
+│   ├── schema.prisma
+│   └── migrations/         # Creates Session table
+├── docs/                   # Extra notes (incl. PUBLISH.md)
 ├── .env.example
 ├── shopify.app.toml
 └── package.json
@@ -44,6 +46,7 @@ If you change collections on a discount, use **Sync collection rules** on the ap
 
 - Node.js `>= 20.19 < 22` or `>= 22.12`
 - npm
+- **MySQL** 8+ (local: XAMPP / MySQL Workbench / Docker, or a cloud MySQL)
 - Shopify CLI  
 - A Partner account and a store you can install apps on
 
@@ -54,7 +57,7 @@ npm install -g @shopify/cli
 
 ---
 
-## Get it running
+## Get it running (GitHub / fresh clone)
 
 ### 1. Clone and install
 
@@ -67,6 +70,10 @@ npm install
 ### 2. Env file
 
 ```bash
+# Windows (PowerShell)
+Copy-Item .env.example .env
+
+# macOS / Linux
 cp .env.example .env
 ```
 
@@ -78,7 +85,7 @@ For local work, `shopify app dev` usually fills in the Shopify keys and tunnel U
 | `SHOPIFY_API_SECRET` | Keep this private |
 | `SCOPES` | Same list as in `shopify.app.toml` |
 | `SHOPIFY_APP_URL` | HTTPS URL of the app |
-| `DATABASE_URL` | MySQL connection string (see below) |
+| `DATABASE_URL` | MySQL connection string (see Database setup) |
 
 Scopes used by this app:
 
@@ -88,35 +95,148 @@ read_products,write_products,read_customers,read_discounts,write_discounts,write
 
 Don’t commit `.env`.
 
-### 3. Database
+### 3. Database setup (MySQL)
 
-We use Prisma only for **sessions** (access tokens per shop). Discount data lives in Shopify.
+Prisma stores **OAuth sessions only** (one row per installed shop). Discount rules live in Shopify metafields, not in MySQL.
 
-**MySQL (local + production)**
+Multi-store works because each shop has its own `Session` row in the same database.
 
-1. Create a MySQL database, e.g. `condition_discount`.
-2. In `.env`:
+#### 3.1 Create the database (SQL)
 
-```env
-DATABASE_URL="mysql://USER:PASSWORD@127.0.0.1:3306/condition_discount"
+Open MySQL (Workbench, phpMyAdmin, CLI, or cloud console) and run:
+
+```sql
+-- Create database
+CREATE DATABASE IF NOT EXISTS `condition_discount`
+  CHARACTER SET utf8mb4
+  COLLATE utf8mb4_unicode_ci;
+
+-- Optional: dedicated user (recommended for production)
+-- CREATE USER IF NOT EXISTS 'discount_app'@'%' IDENTIFIED BY 'YOUR_STRONG_PASSWORD';
+-- GRANT ALL PRIVILEGES ON `condition_discount`.* TO 'discount_app'@'%';
+-- FLUSH PRIVILEGES;
+
+USE `condition_discount`;
 ```
 
-3. Run:
+CLI example:
+
+```bash
+mysql -u root -p -e "CREATE DATABASE IF NOT EXISTS condition_discount CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
+```
+
+#### 3.2 Set `DATABASE_URL` in `.env`
+
+```env
+# Local (XAMPP / no password)
+DATABASE_URL="mysql://root@127.0.0.1:3306/condition_discount"
+
+# Local with password
+DATABASE_URL="mysql://root:YOUR_PASSWORD@127.0.0.1:3306/condition_discount"
+
+# Named user
+DATABASE_URL="mysql://discount_app:YOUR_STRONG_PASSWORD@127.0.0.1:3306/condition_discount"
+
+# Cloud / production (host + optional SSL)
+# DATABASE_URL="mysql://USER:PASSWORD@HOST:3306/condition_discount"
+# DATABASE_URL="mysql://USER:PASSWORD@HOST:3306/condition_discount?sslaccept=strict"
+```
+
+Format: `mysql://USER:PASSWORD@HOST:PORT/DATABASE_NAME`
+
+#### 3.3 Create tables (recommended — Prisma migrate)
+
+From the project root:
 
 ```bash
 npm run setup
 ```
 
-That runs `prisma generate` and `prisma migrate deploy` (creates the `Session` table).
-
-Useful extras:
+That runs:
 
 ```bash
-npx prisma studio          # peek at sessions
-npx prisma migrate reset   # wipe local DB and re-migrate
+npx prisma generate
+npx prisma migrate deploy
 ```
 
-Each store that installs the app gets its own session row in MySQL. That’s how one deployment serves many shops.
+This applies [`prisma/migrations/20260803173000_init_mysql_session`](prisma/migrations/20260803173000_init_mysql_session/migration.sql) and creates:
+
+- `Session` — shop OAuth tokens  
+- `_prisma_migrations` — Prisma migration history  
+
+If the DB already had tables and you get **P3005** (schema not empty), baseline once:
+
+```bash
+npx prisma migrate resolve --applied 20260803173000_init_mysql_session
+npx prisma migrate status
+```
+
+#### 3.4 Create `Session` table manually (optional SQL)
+
+Use this only if you cannot run Prisma migrate. Prefer `npm run setup` above.
+
+```sql
+USE `condition_discount`;
+
+CREATE TABLE IF NOT EXISTS `Session` (
+  `id` VARCHAR(191) NOT NULL,
+  `shop` VARCHAR(191) NOT NULL,
+  `state` VARCHAR(191) NOT NULL,
+  `isOnline` BOOLEAN NOT NULL DEFAULT false,
+  `scope` TEXT NULL,
+  `expires` DATETIME(3) NULL,
+  `accessToken` TEXT NOT NULL,
+  `userId` BIGINT NULL,
+  `firstName` VARCHAR(191) NULL,
+  `lastName` VARCHAR(191) NULL,
+  `email` VARCHAR(191) NULL,
+  `accountOwner` BOOLEAN NOT NULL DEFAULT false,
+  `locale` VARCHAR(191) NULL,
+  `collaborator` BOOLEAN NULL DEFAULT false,
+  `emailVerified` BOOLEAN NULL DEFAULT false,
+  `refreshToken` TEXT NULL,
+  `refreshTokenExpires` DATETIME(3) NULL,
+  INDEX `Session_shop_idx` (`shop`),
+  PRIMARY KEY (`id`)
+) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+```
+
+If you create the table by hand, still run Prisma generate and mark the migration applied:
+
+```bash
+npx prisma generate
+npx prisma migrate resolve --applied 20260803173000_init_mysql_session
+```
+
+#### 3.5 Useful commands & checks
+
+```bash
+npx prisma migrate status   # confirm DB is up to date
+npx prisma studio           # browse Session rows in the browser
+npx prisma migrate reset    # wipe local DB and re-apply migrations (destroys data)
+```
+
+Verify in MySQL:
+
+```sql
+USE `condition_discount`;
+
+SHOW TABLES;
+-- Expect: Session, _prisma_migrations
+
+DESCRIBE `Session`;
+
+SELECT `id`, `shop`, `isOnline`, `scope`
+FROM `Session`
+ORDER BY `shop`;
+```
+
+After installing the app on two stores you should see two rows, for example:
+
+```text
+offline_store-a.myshopify.com | store-a.myshopify.com
+offline_store-b.myshopify.com | store-b.myshopify.com
+```
 
 ### 4. Link your Partner app
 
@@ -133,7 +253,7 @@ npm run setup
 npm run dev -- --store=your-store.myshopify.com
 ```
 
-Install when the CLI asks, then open the app from **Apps** in that store. To try another store, stop and run again with a different `--store=`.
+Install when the CLI asks, then open the app from **Apps** in that store. With MySQL sessions + a live App URL (tunnel or host), you can install and use **multiple stores at the same time** — each shop gets its own `Session` row.
 
 ### 6. Deploy the Functions
 
@@ -211,7 +331,10 @@ docker run -p 3000:3000 \
 
 | Symptom | Try this |
 |---|---|
-| `Session` table missing | `npm run setup` |
+| `Session` table missing | `npm run setup` (or run the SQL in Database setup) |
+| P3005 schema not empty | `npx prisma migrate resolve --applied 20260803173000_init_mysql_session` |
+| App opens example.com | Set Partners App URL to your tunnel/host (not example.com) |
+| Second store missing in DB | Finish Install/OAuth on that store while app URL is reachable |
 | App feels stuck / blank | Make sure you’re not hammering collection sync on every load; use the Sync button when you need it |
 | Wrong store | Pass the right `--store=` |
 | Scope errors | Match Partners scopes to `shopify.app.toml`, reinstall |
@@ -224,6 +347,7 @@ docker run -p 3000:3000 \
 
 - [docs/ABOUT.md](docs/ABOUT.md)  
 - [docs/SETUP.md](docs/SETUP.md)  
+- [docs/PUBLISH.md](docs/PUBLISH.md) — multi-store host (Render + MySQL)  
 
 ## Links
 
