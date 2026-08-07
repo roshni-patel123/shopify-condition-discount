@@ -93,6 +93,11 @@
           flex-wrap: wrap;
           gap: 10px;
           margin-top: 16px;
+          align-items: center;
+        }
+
+        .dd-hero-actions .dd-picker-btn {
+          height: 40px;
         }
 
         .dd-stats {

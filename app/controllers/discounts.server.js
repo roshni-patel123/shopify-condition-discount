@@ -4,6 +4,7 @@ import {
   parentKindFromTitle,
   parentKindForOfferType,
   appendChildOffer,
+  appendChildrenBatch,
   loadParentRules,
   saveParentRules,
   buildChildFromRules,
@@ -23,6 +24,11 @@ import {
   fetchProductIdsFromCollections,
   repairDiscountCollectionMetafields,
 } from "../models/discounts/collectionRepair.server";
+import {
+  parseDiscountCsv,
+  rowToCreatePayload,
+  fieldsToFormData,
+} from "../models/discounts/csv";
 
 async function collectionProductsForForm(admin, formData) {
   const includeCollections = parseJsonArray(formData.get("includeCollections"));
@@ -167,6 +173,241 @@ export const action = async ({ request }) => {
   const { admin, session } = await authenticate.admin(request);
   const formData = await request.formData();
   const intent = String(formData.get("intent") || "");
+
+  // Create-only CSV import (automatic children + discount codes)
+  if (intent === "importCsv") {
+    const csvText = String(formData.get("csv") || "");
+    const { rows } = parseDiscountCsv(csvText);
+    if (!rows.length) {
+      return { error: "CSV has no data rows. Download the sample CSV for the format." };
+    }
+
+    let defaultFunctionId = String(formData.get("functionId") || "").trim();
+    if (!defaultFunctionId) {
+      try {
+        const fnResponse = await admin.graphql(
+          `#graphql
+          query ImportCsvFunctions {
+            shopifyFunctions(first: 25) {
+              nodes { id title apiType }
+            }
+          }
+          `,
+        );
+        const fnJson = await fnResponse.json();
+        const nodes = fnJson?.data?.shopifyFunctions?.nodes || [];
+        const preferred =
+          nodes.find((n) =>
+            /migration-discount|discount-migration/i.test(n.title || ""),
+          ) ||
+          nodes.find((n) => /discount/i.test(n.apiType || "")) ||
+          nodes[0];
+        defaultFunctionId = preferred?.id || "";
+      } catch {
+        defaultFunctionId = "";
+      }
+    }
+
+    if (!defaultFunctionId) {
+      return {
+        error:
+          "No Shopify Function found. Deploy app functions, then try import again.",
+      };
+    }
+
+    const errors = [];
+    let imported = 0;
+    let failed = 0;
+    const MAX_ERRORS = 25;
+
+    const automaticByKind = {
+      [PARENT_KIND.CATALOG]: [],
+      [PARENT_KIND.SHIPPING]: [],
+    };
+
+    const pushError = (rowNumber, message) => {
+      failed += 1;
+      if (errors.length < MAX_ERRORS) {
+        errors.push({ row: rowNumber, message });
+      }
+    };
+
+    // Pass 1: validate + build payloads; queue automatic; create codes immediately
+    for (let i = 0; i < rows.length; i += 1) {
+      const rowNumber = i + 2; // header is row 1
+      const parsed = rowToCreatePayload(rows[i], rowNumber);
+      if (!parsed.ok) {
+        pushError(rowNumber, parsed.error.replace(/^Row \d+:\s*/, ""));
+        continue;
+      }
+
+      const fields = parsed.fields;
+      if (!fields.functionId) fields.functionId = defaultFunctionId;
+
+      const rowForm = fieldsToFormData(fields);
+      const offerType = String(fields.offerType || "product");
+
+      if (
+        fields.customerEligibility === "specific" &&
+        parseJsonArray(fields.includeCustomers).length === 0
+      ) {
+        pushError(
+          rowNumber,
+          "Select at least one customer, or set customerEligibility to all.",
+        );
+        continue;
+      }
+      if (
+        offerType === "shipping" &&
+        fields.countryEligibility === "selected" &&
+        parseJsonArray(fields.includeCountries).length === 0
+      ) {
+        pushError(
+          rowNumber,
+          "Select at least one country, or set countryEligibility to all.",
+        );
+        continue;
+      }
+
+      let collectionProducts;
+      try {
+        collectionProducts = await collectionProductsForForm(admin, rowForm);
+      } catch (error) {
+        pushError(
+          rowNumber,
+          error?.message || "Failed to resolve collection products.",
+        );
+        continue;
+      }
+
+      const rules = buildRulesFromFormData(rowForm, collectionProducts);
+
+      if (fields.classType === "automatic") {
+        const kind = parentKindForOfferType(offerType);
+        const child = buildChildFromRules(fields.title, rules, {
+          priority: parseNumber(fields.priority) || 10,
+        });
+        automaticByKind[kind].push({ rowNumber, child });
+        continue;
+      }
+
+      // Code discount
+      try {
+        const discountClasses = discountClassesForOffer(offerType);
+        const { startsAt, endsAt } = scheduleFromConditions(rules.conditions);
+        const usageLimitPerCoupon = rules.conditions.usageLimitPerCoupon;
+        const usageLimitPerUser = rules.conditions.usageLimitPerUser;
+        const includeCustomers = rules.conditions.includeCustomers;
+        const context =
+          fields.customerEligibility === "specific" &&
+          includeCustomers.length > 0
+            ? { customers: { add: includeCustomers } }
+            : { all: "ALL" };
+        const nativeUsageLimits = {};
+        if (usageLimitPerCoupon > 0) {
+          nativeUsageLimits.usageLimit = usageLimitPerCoupon;
+        }
+        if (usageLimitPerUser > 0) {
+          nativeUsageLimits.appliesOncePerCustomer = true;
+        }
+
+        const response = await admin.graphql(
+          `#graphql
+          mutation discountCodeAppCreate($codeAppDiscount: DiscountCodeAppInput!) {
+            discountCodeAppCreate(codeAppDiscount: $codeAppDiscount) {
+              codeAppDiscount { discountId }
+              userErrors { field message }
+            }
+          }
+          `,
+          {
+            variables: {
+              codeAppDiscount: {
+                title: fields.title,
+                code: fields.code,
+                functionId: fields.functionId,
+                startsAt,
+                ...(endsAt ? { endsAt } : {}),
+                discountClasses,
+                context,
+                ...nativeUsageLimits,
+                metafields: [
+                  {
+                    namespace: "migration",
+                    key: "rules",
+                    type: "json",
+                    value: JSON.stringify(rules),
+                  },
+                ],
+              },
+            },
+          },
+        );
+        const json = await response.json();
+        const result = json?.data?.discountCodeAppCreate;
+        if (result?.userErrors?.length) {
+          pushError(
+            rowNumber,
+            result.userErrors.map((e) => e.message).join("; "),
+          );
+        } else if (result?.codeAppDiscount?.discountId) {
+          imported += 1;
+        } else {
+          pushError(rowNumber, "Failed to create discount code.");
+        }
+      } catch (error) {
+        pushError(rowNumber, error?.message || "Failed to create discount code.");
+      }
+    }
+
+    // Pass 2: batch automatic children by parent kind
+    for (const kind of [PARENT_KIND.CATALOG, PARENT_KIND.SHIPPING]) {
+      const queued = automaticByKind[kind];
+      if (!queued.length) continue;
+      try {
+        const result = await appendChildrenBatch(
+          admin,
+          defaultFunctionId,
+          kind,
+          queued.map((q) => q.child),
+          { delayMs: 150, allowCreateParent: true },
+        );
+        imported += result.created?.length || 0;
+        const batchFailed = result.failed || [];
+        for (let fi = 0; fi < batchFailed.length; fi += 1) {
+          const fail = batchFailed[fi];
+          const rowNumber =
+            queued[fi]?.rowNumber ||
+            queued.find((q) => q.child?.title === fail.child?.title)
+              ?.rowNumber ||
+            0;
+          pushError(
+            rowNumber || 0,
+            fail.message || "Failed to create automatic discount.",
+          );
+        }
+      } catch (error) {
+        const msg = error?.message || "Failed to create automatic discounts.";
+        for (const item of queued) {
+          pushError(item.rowNumber, msg);
+        }
+      }
+    }
+
+    const message =
+      failed === 0
+        ? `Imported ${imported} discount(s).`
+        : `Imported ${imported} discount(s); ${failed} failed.`;
+
+    return {
+      success: imported > 0,
+      imported,
+      failed,
+      message,
+      errors,
+      clearForm: false,
+    };
+  }
 
   // Toggle / delete standalone Shopify discount nodes (code or legacy automatic)
   if (

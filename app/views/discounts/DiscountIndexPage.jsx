@@ -6,6 +6,12 @@ import {
 } from "react-router";
 import { useAppBridge } from "@shopify/app-bridge-react";
 import { SHIPPING_COUNTRIES } from "../../models/discounts/rules";
+import {
+  discountToExportRow,
+  downloadCsvFile,
+  getSampleCsv,
+  rowsToCsv,
+} from "../../models/discounts/csv";
 import { AppLoader } from "./AppLoader";
 import "./discount-index.css";
 
@@ -15,11 +21,13 @@ export default function DiscountIndexPage() {
   const navigation = useNavigation();
   const isPageLoading = navigation.state === "loading";
   const fetcher = useFetcher();
+  const importFetcher = useFetcher();
   const syncFetcher = useFetcher();
   const customersFetcher = useFetcher();
   const tagsFetcher = useFetcher();
   const segmentsFetcher = useFetcher();
   const shopify = useAppBridge();
+  const importFileRef = useRef(null);
 
   const [classType, setClassType] = useState("code");
   const [title, setTitle] = useState("");
@@ -546,6 +554,70 @@ export default function DiscountIndexPage() {
     }
   }, [fetcher.data, shopify]);
 
+  const handledImportDataRef = useRef(null);
+  useEffect(() => {
+    if (!importFetcher.data) return;
+    if (handledImportDataRef.current === importFetcher.data) return;
+    handledImportDataRef.current = importFetcher.data;
+
+    if (importFetcher.data.error) {
+      shopify.toast.show(String(importFetcher.data.error), { isError: true });
+      return;
+    }
+
+    if (importFetcher.data.message) {
+      shopify.toast.show(String(importFetcher.data.message), {
+        isError: Number(importFetcher.data.imported || 0) === 0,
+      });
+    }
+
+    const rowErrors = importFetcher.data.errors;
+    if (Array.isArray(rowErrors) && rowErrors.length > 0) {
+      const preview = rowErrors
+        .slice(0, 3)
+        .map((e) => (e.row ? `Row ${e.row}: ${e.message}` : e.message))
+        .join(" · ");
+      shopify.toast.show(preview, { isError: true });
+    }
+  }, [importFetcher.data, shopify]);
+
+  const handleExportCsv = () => {
+    const rows = (appDiscounts || []).map(discountToExportRow);
+    const csv = rowsToCsv(rows);
+    const stamp = new Date().toISOString().slice(0, 10);
+    downloadCsvFile(`condition-discounts-export-${stamp}.csv`, csv);
+    shopify.toast.show(`Exported ${rows.length} discount(s).`);
+  };
+
+  const handleSampleCsv = () => {
+    downloadCsvFile("condition-discounts-sample.csv", getSampleCsv());
+    shopify.toast.show("Sample CSV downloaded.");
+  };
+
+  const handleImportFileChange = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+
+    try {
+      const text = await file.text();
+      if (!String(text).trim()) {
+        shopify.toast.show("CSV file is empty.", { isError: true });
+        return;
+      }
+      const body = new FormData();
+      body.set("intent", "importCsv");
+      body.set("csv", text);
+      body.set("functionId", shopifyFunctions[0]?.id || functionId || "");
+      importFetcher.submit(body, { method: "post" });
+      shopify.toast.show("Importing discounts…");
+    } catch {
+      shopify.toast.show("Could not read CSV file.", { isError: true });
+    }
+  };
+
+  const isImporting = importFetcher.state !== "idle";
+
   const loadDiscountIntoForm = (discount) => {
     const conditions = discount.conditions || {};
     const isCode = discount.__typename === "DiscountCodeApp";
@@ -643,6 +715,7 @@ export default function DiscountIndexPage() {
 
   const hasErrors = fetcher.data?.errors || fetcher.data?.error;
   const isSyncing = syncFetcher.state !== "idle";
+  const isBusyOverlay = isSyncing || isImporting;
 
   if (isPageLoading) {
     return <AppLoader message="Loading Condition Discount…" />;
@@ -650,7 +723,7 @@ export default function DiscountIndexPage() {
 
   return (
     <div className="dd">
-      {isSyncing ? (
+      {isBusyOverlay ? (
         <div
           style={{
             position: "fixed",
@@ -662,7 +735,13 @@ export default function DiscountIndexPage() {
             justifyContent: "center",
           }}
         >
-          <AppLoader message="Syncing collection rules…" />
+          <AppLoader
+            message={
+              isImporting
+                ? "Importing discounts from CSV…"
+                : "Syncing collection rules…"
+            }
+          />
         </div>
       ) : null}
 
@@ -699,18 +778,50 @@ export default function DiscountIndexPage() {
               </button>
             )}
             {pageView === "list" ? (
-              <syncFetcher.Form method="post">
-                <input type="hidden" name="intent" value="syncCollections" />
+              <>
                 <button
-                  type="submit"
+                  type="button"
                   className="dd-picker-btn"
-                  disabled={syncFetcher.state !== "idle"}
+                  onClick={handleSampleCsv}
                 >
-                  {syncFetcher.state !== "idle"
-                    ? "Syncing…"
-                    : "Sync collection rules"}
+                  Sample CSV
                 </button>
-              </syncFetcher.Form>
+                <button
+                  type="button"
+                  className="dd-picker-btn"
+                  onClick={() => importFileRef.current?.click()}
+                  disabled={isImporting}
+                >
+                  {isImporting ? "Importing…" : "Import CSV"}
+                </button>
+                <button
+                  type="button"
+                  className="dd-picker-btn"
+                  onClick={handleExportCsv}
+                  disabled={!appDiscounts?.length}
+                >
+                  Export CSV
+                </button>
+                <input
+                  ref={importFileRef}
+                  type="file"
+                  accept=".csv,text/csv"
+                  style={{ display: "none" }}
+                  onChange={handleImportFileChange}
+                />
+                <syncFetcher.Form method="post">
+                  <input type="hidden" name="intent" value="syncCollections" />
+                  <button
+                    type="submit"
+                    className="dd-picker-btn"
+                    disabled={syncFetcher.state !== "idle"}
+                  >
+                    {syncFetcher.state !== "idle"
+                      ? "Syncing…"
+                      : "Sync collection rules"}
+                  </button>
+                </syncFetcher.Form>
+              </>
             ) : null}
           </div>
           {syncFetcher.data?.synced ? (

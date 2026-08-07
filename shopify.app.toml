@@ -1,11 +1,11 @@
 # Learn more about configuring your app at https://shopify.dev/docs/apps/tools/cli/configuration
-# Local multi-store: keep `npm run dev` running. Tunnel URL changes on restart —
-# update this file + redeploy (or let CLI Update URLs) when the tunnel changes.
+# Local multi-store: keep `npm run dev` running. Tunnel URL changes on EVERY restart —
+# update App URL in Partners (Create version → Release) to match the terminal "Using URL".
 
 client_id = "90a48877296e74025d6576485bdb6c5f"
 name = "Condition Discount"
 handle = "condition-discounts"
-application_url = "https://reliability-disabilities-fiction-wallet.trycloudflare.com"
+application_url = "https://newton-shoe-caught-skating.trycloudflare.com"
 embedded = true
 
 [access_scopes]
@@ -24,9 +24,9 @@ api_version = "2026-10"
 
 [auth]
 redirect_urls = [
-  "https://reliability-disabilities-fiction-wallet.trycloudflare.com/auth/callback",
-  "https://reliability-disabilities-fiction-wallet.trycloudflare.com/auth/shopify/callback",
-  "https://reliability-disabilities-fiction-wallet.trycloudflare.com/api/auth/callback"
+  "https://newton-shoe-caught-skating.trycloudflare.com/auth/callback",
+  "https://newton-shoe-caught-skating.trycloudflare.com/auth/shopify/callback",
+  "https://newton-shoe-caught-skating.trycloudflare.com/api/auth/callback"
 ]
 
 [build]
